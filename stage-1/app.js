@@ -5,6 +5,8 @@
   const S = global.PenKernel.surface;
   const L = global.PenKernel.layers;
   const D = global.PenKernel.display;
+  const B = global.PenKernel.brush;
+  const I = global.PenKernel.input;
 
   const params = new URLSearchParams(window.location.search);
   const offsetParam = parseFloat(params.get('offset') || '0');
@@ -13,6 +15,7 @@
   const area = document.getElementById('pen-area');
   const canvas = document.getElementById('draw-canvas');
   const marker = document.getElementById('pen-marker');
+  const brushSelect = document.getElementById('brush-select');
   const clearBtn = document.getElementById('clear-btn');
   const statusLine = document.getElementById('status-line');
 
@@ -39,12 +42,35 @@
   const elLog = document.getElementById('event-log');
 
   const tracker = U.createReadoutTracker(300);
-  let activePointerId = null;
   let dirtyUI = true;
   let markerVisible = false;
   let markerState = { x: 0, y: 0, contact: false, eraser: false, pressure: 0 };
 
   let layers = null;
+  let brush = null;
+  let customBrushSizePx = null;
+
+  function defaultBrushSizePx() {
+    return Math.round(18 * (window.devicePixelRatio || 1));
+  }
+
+  function applyBrushMode(mode) {
+    if (!brush) return;
+    const size = customBrushSizePx !== null ? customBrushSizePx : defaultBrushSizePx();
+    brush.setOptions({
+      mode: mode,
+      size: size,
+      minSizeFraction: 0.1,
+      spacing: 0.15,
+      opacity: 1.0,
+      blend: 'stroke',
+      placement: 'distance',
+      opacityFromPressure: mode === 'opacity',
+      color: { r: 0.08, g: 0.1, b: 0.14 },
+      eraserColor: { r: 0.85, g: 0.15, b: 0.15 },
+      useEraserColor: true
+    });
+  }
 
   const display = D.createDisplay(canvas, {
     alpha: false,
@@ -53,8 +79,11 @@
     onResize: function (w, h) {
       if (!layers) {
         layers = new L.LayerStack(w, h, { background: { r: 1, g: 1, b: 1, a: 1 } });
+        brush = new B.BrushEngine(layers, { size: defaultBrushSizePx() });
+        applyBrushMode(brushSelect.value);
       } else {
         layers.growTo(w, h);
+        if (customBrushSizePx === null) brush.setOptions({ size: defaultBrushSizePx() });
       }
       display.presentFull(layers);
       updateEnvReadout();
@@ -95,88 +124,80 @@
     }
   }
 
-  function handlePointerEvent(ev) {
-    const rect = area.getBoundingClientRect();
-    const now = performance.now();
-
-    if (ev.pointerType === 'touch') {
-      tracker.recordEvent(ev, now, 1);
-      dirtyUI = true;
-      return;
-    }
-
-    if (ev.type === 'pointerdown') {
-      try {
-        canvas.setPointerCapture(ev.pointerId);
-      } catch (_) {
-        // Script-made PointerEvents throw here; expected per Layer 0 & Layer 6.
-      }
-    }
-
-    const list = ev.type === 'pointermove' ? U.getCoalescedOrSelf(ev) : [ev];
-    let latestEntry = null;
-    for (let i = 0; i < list.length; i++) {
-      const sample = list[i];
-      latestEntry = tracker.recordEvent(sample, now, i === 0 ? list.length : 0);
-    }
-    if (!latestEntry) return;
-
-    if (ev.type === 'pointerleave' || ev.type === 'pointercancel') {
-      if (activePointerId === null || activePointerId === ev.pointerId) {
-        activePointerId = null;
-        markerVisible = false;
-      }
-    } else {
-      if (latestEntry.contact) {
-        if (activePointerId === null) activePointerId = ev.pointerId;
-      } else if (activePointerId === ev.pointerId) {
-        activePointerId = null;
-      }
-      if (activePointerId === null || activePointerId === ev.pointerId) {
-        markerVisible = true;
-        markerState.x = latestEntry.clientX - rect.left;
-        markerState.y = latestEntry.clientY - rect.top;
-        markerState.contact = latestEntry.contact;
-        markerState.eraser = latestEntry.eraser;
-        markerState.pressure = latestEntry.pressure;
-      }
-    }
-
+  function setMarkerFromSample(s, contact) {
+    markerVisible = true;
+    markerState.x = s.localX;
+    markerState.y = s.localY;
+    markerState.contact = contact;
+    markerState.eraser = Boolean(s.eraser);
+    markerState.pressure = s.pressure || 0;
     updateMarkerVisual();
-    dirtyUI = true;
   }
 
-  function onLostCapture(ev) {
-    if (activePointerId === ev.pointerId) {
-      activePointerId = null;
+  const input = I.createInputController(canvas, display, {
+    onRawEvent: function (ev, count, list) {
+      const now = performance.now();
+      if (list && list.length > 1) {
+        for (let i = 0; i < list.length; i++) {
+          tracker.recordEvent(list[i], now, i === 0 ? list.length : 0);
+        }
+      } else {
+        tracker.recordEvent(ev, now, count);
+      }
+      dirtyUI = true;
+    },
+    onStrokeStart: function (s) {
+      if (brush) brush.begin(s);
+      setMarkerFromSample(s, true);
+    },
+    onStrokeMove: function (s) {
+      if (brush) brush.move(s);
+      setMarkerFromSample(s, true);
+    },
+    onStrokeEnd: function (s) {
+      if (brush) brush.end(s);
+      setMarkerFromSample(s, false);
+    },
+    onCancel: function () {
+      if (brush) brush.cancel();
       markerVisible = false;
       updateMarkerVisual();
-      dirtyUI = true;
+    },
+    onHover: function (s) {
+      setMarkerFromSample(s, false);
+    },
+    onHoverEnd: function () {
+      markerVisible = false;
+      updateMarkerVisual();
+    },
+    onBatchDone: function () {
+      if (layers) display.presentDirty(layers);
     }
-  }
+  });
 
-  canvas.addEventListener('pointerdown', handlePointerEvent);
-  canvas.addEventListener('pointermove', handlePointerEvent);
-  canvas.addEventListener('pointerup', handlePointerEvent);
-  canvas.addEventListener('pointercancel', handlePointerEvent);
-  canvas.addEventListener('pointerleave', handlePointerEvent);
-  canvas.addEventListener('lostpointercapture', onLostCapture);
-  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  brushSelect.addEventListener('change', function () {
+    applyBrushMode(brushSelect.value);
+  });
 
-  function clearAll() {
-    tracker.reset();
-    activePointerId = null;
-    markerVisible = false;
-    updateMarkerVisual();
+  function clearCanvasOnly() {
+    input.clearStroke();
+    if (brush) brush.cancel();
     if (layers) {
       layers.clearAll();
       display.presentFull(layers);
     }
+  }
+
+  function clearAll() {
+    clearCanvasOnly();
+    tracker.reset();
+    markerVisible = false;
+    updateMarkerVisual();
     dirtyUI = true;
     renderUI(performance.now());
   }
 
-  clearBtn.addEventListener('click', clearAll);
+  clearBtn.addEventListener('click', clearCanvasOnly);
 
   function renderUI(now) {
     const rateInfo = tracker.getSamplesPerSec(now);
@@ -240,8 +261,14 @@
     dirtyUI = false;
   }
 
+  // Frame loop: measures frame pacing (always from rAF, per Performance guide) + updates DOM readouts <= 1/frame
+  let lastRaf = 0;
   let lastRateTick = 0;
   function frameLoop(now) {
+    if (input.perf.recording && lastRaf > 0) {
+      input.perf.frames.push(now - lastRaf);
+    }
+    lastRaf = now;
     if (dirtyUI || (now - lastRateTick >= 250)) {
       renderUI(now);
       lastRateTick = now;
@@ -250,7 +277,17 @@
   }
   requestAnimationFrame(frameLoop);
 
-  // D4 helper: fills entire paint surface with exact 1-device-pixel checkerboard and presents it
+  // Startup E3 helper: checks whether any ink pixel exists in paint or stroke layer
+  global.__penAppHasInk = function () {
+    if (!layers) return false;
+    const p = layers.paint.data;
+    const s = layers.stroke.data;
+    for (let i = 3; i < p.length; i += 4) {
+      if (p[i] > 0.01 || s[i] > 0.01) return true;
+    }
+    return false;
+  };
+
   global.__prepareD4Checkerboard = function () {
     if (!layers) return null;
     const pData = layers.paint.data;
@@ -260,23 +297,17 @@
       const row = y * w;
       for (let x = 0; x < w; x++) {
         const off = (row + x) * 4;
-        if (((x + y) & 1) === 0) {
-          pData[off] = 0; pData[off + 1] = 0; pData[off + 2] = 0; pData[off + 3] = 1;
-        } else {
-          pData[off] = 1; pData[off + 1] = 1; pData[off + 2] = 1; pData[off + 3] = 1;
-        }
+        const v = ((x + y) & 1) === 0 ? 0 : 1;
+        pData[off] = v; pData[off + 1] = v; pData[off + 2] = v; pData[off + 3] = 1;
       }
     }
     display.presentFull(layers);
-    // Hide selftest overlay so it doesn't cover the checkerboard
     const ov = document.getElementById('selftest-overlay');
     if (ov) ov.style.display = 'none';
     const r = canvas.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height, canvasWidth: canvas.width, canvasHeight: canvas.height };
   };
 
-  // PF3 helper: times presenting a 64x64 changed region ONCE PER ANIMATION FRAME
-  // so Chrome actually commits & uploads the canvas to the GPU each frame.
   global.__measurePF3 = async function (frames) {
     const n = frames || 35;
     if (!layers) return null;
@@ -284,9 +315,8 @@
     const white = S.premulColor(1, 1, 1, 1);
     const presentTimes = [];
     const rafDeltas = [];
-    let lastRaf = 0;
+    let prev = 0;
 
-    // Warm up 5 frames
     for (let i = 0; i < 5; i++) {
       await new Promise(r => requestAnimationFrame(r));
       layers.paint.stampRoundDab(100, 100, 20, i % 2 === 0 ? black : white, 'copy');
@@ -295,8 +325,8 @@
 
     for (let i = 0; i < n; i++) {
       const now = await new Promise(r => requestAnimationFrame(r));
-      if (lastRaf > 0) rafDeltas.push(now - lastRaf);
-      lastRaf = now;
+      if (prev > 0) rafDeltas.push(now - prev);
+      prev = now;
       layers.paint.stampRoundDab(100, 100, 20, i % 2 === 0 ? black : white, 'copy');
       const t0 = performance.now();
       display.presentRect(layers, { x: 68, y: 68, w: 64, h: 64 });
@@ -321,13 +351,63 @@
     };
   };
 
+  // Perf recording controls for CDP fast-stroke & 10-second run
+  global.__perfControl = {
+    start: function (mode) {
+      if (mode) {
+        brushSelect.value = mode;
+        applyBrushMode(mode);
+      }
+      clearCanvasOnly();
+      input.perf.frames.length = 0;
+      input.perf.flushes.length = 0;
+      input.perf.recording = true;
+      lastRaf = 0;
+    },
+    stop: function () {
+      input.perf.recording = false;
+      input.flushNow();
+      const frames = input.perf.frames.slice();
+      const flushes = input.perf.flushes.slice();
+      const work = flushes.map(f => f.workMs).sort((a, b) => a - b);
+      const p2d = flushes.map(f => f.penToDrawnMs).sort((a, b) => a - b);
+      const penUpFlushes = flushes.filter(f => f.penUp);
+      const pct = function (arr, q) {
+        if (arr.length === 0) return 0;
+        return arr[Math.min(arr.length - 1, Math.floor(arr.length * q))];
+      };
+      return {
+        dpr: window.devicePixelRatio,
+        canvasWidth: canvas.width,
+        canvasHeight: canvas.height,
+        frameCount: frames.length,
+        droppedFrames: frames.filter(ms => ms > 22).length,
+        maxFrameMs: frames.length ? Math.max.apply(null, frames) : 0,
+        flushCount: flushes.length,
+        workMedianMs: pct(work, 0.5),
+        workP95Ms: pct(work, 0.95),
+        workP99Ms: pct(work, 0.99),
+        workMaxMs: work.length ? work[work.length - 1] : 0,
+        penToDrawnMedianMs: pct(p2d, 0.5),
+        penToDrawnP95Ms: pct(p2d, 0.95),
+        penToDrawnP99Ms: pct(p2d, 0.99),
+        penUpWorkMs: penUpFlushes.length ? penUpFlushes[penUpFlushes.length - 1].workMs : 0
+      };
+    }
+  };
+
   global.__stage1App = {
     tracker,
     area,
     canvas,
     marker,
     display,
+    input,
     getLayers: function () { return layers; },
+    getBrush: function () { return brush; },
+    setBrushMode: function (m) { brushSelect.value = m; applyBrushMode(m); },
+    setBrushSizePx: function (px) { customBrushSizePx = px; applyBrushMode(brushSelect.value); },
+    clearCanvasOnly,
     clear: clearAll,
     renderNow: function () { renderUI(performance.now()); }
   };

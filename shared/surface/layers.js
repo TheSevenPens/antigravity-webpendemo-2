@@ -3,7 +3,7 @@
 
   const ns = (global.PenKernel = global.PenKernel || {});
   const S = ns.surface;
-  const TILE_SIZE = 32;
+  const TILE_SIZE = 16;
 
   function LayerStack(width, height, options) {
     const opts = options || {};

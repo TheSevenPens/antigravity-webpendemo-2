@@ -62,9 +62,13 @@
     // Fresh getBoundingClientRect() + actual backing-store ratio; never rounded (Layer 3, D3, M2, M3)
     function clientToDoc(clientX, clientY) {
       const r = canvas.getBoundingClientRect();
+      const localX = clientX - r.left;
+      const localY = clientY - r.top;
       return {
-        x: (clientX - r.left) * (canvas.width / r.width),
-        y: (clientY - r.top) * (canvas.height / r.height)
+        x: localX * (canvas.width / r.width),
+        y: localY * (canvas.height / r.height),
+        localX: localX,
+        localY: localY
       };
     }
 

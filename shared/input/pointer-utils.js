@@ -9,7 +9,7 @@
     if (ev.pointerType === 'pen') {
       return (buttons & 1) !== 0 || (buttons & 32) !== 0 || (ev.pressure || 0) > 0;
     }
-    if (ev.pointerType === 'mouse') {
+    if (ev.pointerType === 'mouse' || ev.pointerType === 'touch') {
       return (buttons & 1) !== 0;
     }
     return false;

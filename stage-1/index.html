@@ -112,11 +112,11 @@
     }
     #pen-marker.contact {
       border-color: var(--accent);
-      background: rgba(29, 95, 214, 0.72);
+      background: rgba(29, 95, 214, 0.25);
     }
     #pen-marker.eraser {
       border-color: var(--eraser);
-      background: rgba(217, 45, 32, 0.78);
+      background: rgba(217, 45, 32, 0.25);
     }
     .sidebar {
       display: flex;
@@ -184,7 +184,7 @@
     .event-log {
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
       font-size: 0.72rem;
-      max-height: 115px;
+      max-height: 110px;
       overflow-y: auto;
       background: #f8fafc;
       border: 1px solid var(--border);
@@ -208,8 +208,8 @@
       position: fixed;
       right: 12px;
       bottom: 12px;
-      max-width: 480px;
-      max-height: 68vh;
+      max-width: 520px;
+      max-height: 70vh;
       overflow: auto;
       background: rgba(20, 26, 36, 0.94);
       color: #f8fafc;
@@ -227,12 +227,12 @@
     <header class="top-bar">
       <h1>Pen tester</h1>
       <label for="brush-select">Brush:
-        <select id="brush-select" disabled title="Drawing brushes arrive in Step 3–4">
+        <select id="brush-select">
           <option value="width" selected>Width</option>
           <option value="opacity">Opacity</option>
-          <option value="tilt-direction">Tilt direction</option>
-          <option value="tilt-amount">Tilt amount</option>
-          <option value="rotation">Rotation</option>
+          <option value="tilt-direction" disabled>Tilt direction (Step 4)</option>
+          <option value="tilt-amount" disabled>Tilt amount (Step 4)</option>
+          <option value="rotation" disabled>Rotation (Step 4)</option>
         </select>
       </label>
       <button id="clear-btn" type="button">Clear</button>
@@ -289,6 +289,10 @@
   <script src="../shared/surface/surface.js"></script>
   <script src="../shared/surface/layers.js"></script>
   <script src="../shared/display/display.js"></script>
+  <script src="../shared/replay/strokes-data.js"></script>
+  <script src="../shared/replay/recording.js"></script>
+  <script src="../shared/brush/brush.js"></script>
+  <script src="../shared/input/input.js"></script>
   <script src="app.js"></script>
   <script src="selftest.js"></script>
 </body>

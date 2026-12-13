@@ -25,6 +25,8 @@ internal static class Program
                 "check-startup" => await RunCheckStartupAsync(repoRoot, args.Skip(1).ToArray()),
                 "selftest" => await RunSelfTestAsync(repoRoot, args.Skip(1).ToArray()),
                 "pf3" => await RunPF3Async(repoRoot, args.Skip(1).ToArray()),
+                "cdp-stage1" => await Stage1Tests.RunCdpStage1Async(repoRoot, args.Skip(1).ToArray()),
+                "perf-stage1" => await Stage1Tests.RunPerfStage1Async(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };
@@ -51,6 +53,8 @@ internal static class Program
         Console.WriteLine("  check-startup <relHtmlPath> [--stage 1|2]");
         Console.WriteLine("  selftest <relHtmlPath> [--scales 1,1.25,1.5,2,2.25,3] [--offset 0] [--check-d4] [--visible]");
         Console.WriteLine("  pf3 <relHtmlPath> [--visible]");
+        Console.WriteLine("  cdp-stage1 [--scales 1,1.25,1.5,2,2.25,3]");
+        Console.WriteLine("  perf-stage1 [--visible] [--scales 1,2.25,3] [--modes hover,width,opacity] [--ten-sec]");
         Console.WriteLine("  check-links");
     }
 

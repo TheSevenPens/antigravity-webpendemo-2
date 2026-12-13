@@ -2,11 +2,24 @@
   'use strict';
 
   const U = global.PenKernel.pointerUtils;
+  const S = global.PenKernel.surface;
+  const L = global.PenKernel.layers;
+  const D = global.PenKernel.display;
+
+  const params = new URLSearchParams(window.location.search);
+  const offsetParam = parseFloat(params.get('offset') || '0');
+  const forceFallbackSizing = params.has('estimate');
 
   const area = document.getElementById('pen-area');
+  const canvas = document.getElementById('draw-canvas');
   const marker = document.getElementById('pen-marker');
   const clearBtn = document.getElementById('clear-btn');
   const statusLine = document.getElementById('status-line');
+
+  if (Number.isFinite(offsetParam) && offsetParam !== 0) {
+    area.style.paddingLeft = offsetParam + 'px';
+    area.style.paddingTop = offsetParam + 'px';
+  }
 
   const elType = document.getElementById('ro-pointer-type');
   const elXY = document.getElementById('ro-xy');
@@ -31,6 +44,23 @@
   let markerVisible = false;
   let markerState = { x: 0, y: 0, contact: false, eraser: false, pressure: 0 };
 
+  let layers = null;
+
+  const display = D.createDisplay(canvas, {
+    alpha: false,
+    desynchronized: true,
+    forceFallbackSizing,
+    onResize: function (w, h) {
+      if (!layers) {
+        layers = new L.LayerStack(w, h, { background: { r: 1, g: 1, b: 1, a: 1 } });
+      } else {
+        layers.growTo(w, h);
+      }
+      display.presentFull(layers);
+      updateEnvReadout();
+    }
+  });
+
   const twistBug = U.detectWindowsChromiumTwistBug(navigator.userAgent, navigator.userAgentData);
   if (twistBug.affected) {
     elTwistWarn.style.display = 'block';
@@ -40,7 +70,8 @@
   function updateEnvReadout() {
     const hasCoalesced = typeof PointerEvent !== 'undefined' &&
       typeof PointerEvent.prototype.getCoalescedEvents === 'function';
-    elDiagEnv.textContent = `dpr=${window.devicePixelRatio} · secure=${window.isSecureContext} · coalesced=${hasCoalesced ? 'yes' : 'no'}`;
+    const attrs = display.getContextAttributes();
+    elDiagEnv.textContent = `dpr=${window.devicePixelRatio} · canvas=${canvas.width}x${canvas.height} · desync=${Boolean(attrs.desynchronized)} · coalesced=${hasCoalesced ? 'yes' : 'no'}`;
   }
   updateEnvReadout();
 
@@ -76,7 +107,7 @@
 
     if (ev.type === 'pointerdown') {
       try {
-        area.setPointerCapture(ev.pointerId);
+        canvas.setPointerCapture(ev.pointerId);
       } catch (_) {
         // Script-made PointerEvents throw here; expected per Layer 0 & Layer 6.
       }
@@ -88,7 +119,6 @@
       const sample = list[i];
       latestEntry = tracker.recordEvent(sample, now, i === 0 ? list.length : 0);
     }
-
     if (!latestEntry) return;
 
     if (ev.type === 'pointerleave' || ev.type === 'pointercancel') {
@@ -125,22 +155,28 @@
     }
   }
 
-  area.addEventListener('pointerdown', handlePointerEvent);
-  area.addEventListener('pointermove', handlePointerEvent);
-  area.addEventListener('pointerup', handlePointerEvent);
-  area.addEventListener('pointercancel', handlePointerEvent);
-  area.addEventListener('pointerleave', handlePointerEvent);
-  area.addEventListener('lostpointercapture', onLostCapture);
-  area.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  canvas.addEventListener('pointerdown', handlePointerEvent);
+  canvas.addEventListener('pointermove', handlePointerEvent);
+  canvas.addEventListener('pointerup', handlePointerEvent);
+  canvas.addEventListener('pointercancel', handlePointerEvent);
+  canvas.addEventListener('pointerleave', handlePointerEvent);
+  canvas.addEventListener('lostpointercapture', onLostCapture);
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  clearBtn.addEventListener('click', function () {
+  function clearAll() {
     tracker.reset();
     activePointerId = null;
     markerVisible = false;
     updateMarkerVisual();
+    if (layers) {
+      layers.clearAll();
+      display.presentFull(layers);
+    }
     dirtyUI = true;
     renderUI(performance.now());
-  });
+  }
+
+  clearBtn.addEventListener('click', clearAll);
 
   function renderUI(now) {
     const rateInfo = tracker.getSamplesPerSec(now);
@@ -195,7 +231,7 @@
     elDiagCaps.textContent = `Tilt: ${summary.tiltSeen ? 'yes' : 'no'} · Twist: ${summary.twistNonZeroSeen ? 'yes' : 'none'} · Barrel: ${summary.barrelSeen ? 'yes' : 'no'} · Eraser: ${summary.eraserSeen ? 'yes' : 'no'}`;
 
     const lines = [];
-    const maxShow = Math.min(tracker.state.log.length, 40);
+    const maxShow = Math.min(tracker.state.log.length, 30);
     for (let i = 0; i < maxShow; i++) {
       const e = tracker.state.log[i];
       lines.push(`${e.type.padEnd(11)} ${e.pointerType.padEnd(5)} (${e.clientX.toFixed(1)},${e.clientY.toFixed(1)}) p=${e.pressure.toFixed(3)} b=${e.buttons} t=${Math.round(e.tiltX)},${Math.round(e.tiltY)} tw=${Math.round(e.twist)}`);
@@ -214,11 +250,85 @@
   }
   requestAnimationFrame(frameLoop);
 
+  // D4 helper: fills entire paint surface with exact 1-device-pixel checkerboard and presents it
+  global.__prepareD4Checkerboard = function () {
+    if (!layers) return null;
+    const pData = layers.paint.data;
+    const w = layers.width;
+    const h = layers.height;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const off = (row + x) * 4;
+        if (((x + y) & 1) === 0) {
+          pData[off] = 0; pData[off + 1] = 0; pData[off + 2] = 0; pData[off + 3] = 1;
+        } else {
+          pData[off] = 1; pData[off + 1] = 1; pData[off + 2] = 1; pData[off + 3] = 1;
+        }
+      }
+    }
+    display.presentFull(layers);
+    // Hide selftest overlay so it doesn't cover the checkerboard
+    const ov = document.getElementById('selftest-overlay');
+    if (ov) ov.style.display = 'none';
+    const r = canvas.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height, canvasWidth: canvas.width, canvasHeight: canvas.height };
+  };
+
+  // PF3 helper: times presenting a 64x64 changed region ONCE PER ANIMATION FRAME
+  // so Chrome actually commits & uploads the canvas to the GPU each frame.
+  global.__measurePF3 = async function (frames) {
+    const n = frames || 35;
+    if (!layers) return null;
+    const black = S.premulColor(0, 0, 0, 1);
+    const white = S.premulColor(1, 1, 1, 1);
+    const presentTimes = [];
+    const rafDeltas = [];
+    let lastRaf = 0;
+
+    // Warm up 5 frames
+    for (let i = 0; i < 5; i++) {
+      await new Promise(r => requestAnimationFrame(r));
+      layers.paint.stampRoundDab(100, 100, 20, i % 2 === 0 ? black : white, 'copy');
+      display.presentRect(layers, { x: 68, y: 68, w: 64, h: 64 });
+    }
+
+    for (let i = 0; i < n; i++) {
+      const now = await new Promise(r => requestAnimationFrame(r));
+      if (lastRaf > 0) rafDeltas.push(now - lastRaf);
+      lastRaf = now;
+      layers.paint.stampRoundDab(100, 100, 20, i % 2 === 0 ? black : white, 'copy');
+      const t0 = performance.now();
+      display.presentRect(layers, { x: 68, y: 68, w: 64, h: 64 });
+      presentTimes.push(performance.now() - t0);
+    }
+
+    presentTimes.sort((a, b) => a - b);
+    const median = presentTimes[Math.floor(presentTimes.length / 2)];
+    const p95 = presentTimes[Math.min(presentTimes.length - 1, Math.floor(presentTimes.length * 0.95))];
+    const dropped = rafDeltas.filter(ms => ms > 22).length;
+    const attrs = display.getContextAttributes();
+    return {
+      dpr: window.devicePixelRatio,
+      canvasWidth: canvas.width,
+      canvasHeight: canvas.height,
+      medianMs: median,
+      p95Ms: p95,
+      droppedFrames: dropped,
+      totalFrames: rafDeltas.length,
+      desynchronized: Boolean(attrs.desynchronized),
+      willReadFrequently: Boolean(attrs.willReadFrequently)
+    };
+  };
+
   global.__stage1App = {
     tracker,
     area,
+    canvas,
     marker,
-    clear: function () { clearBtn.click(); },
+    display,
+    getLayers: function () { return layers; },
+    clear: clearAll,
     renderNow: function () { renderUI(performance.now()); }
   };
   global.__penAppReady = true;

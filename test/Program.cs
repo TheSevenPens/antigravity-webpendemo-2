@@ -24,6 +24,7 @@ internal static class Program
                 "serve" => await RunServeAsync(repoRoot, args.Skip(1).ToArray()),
                 "check-startup" => await RunCheckStartupAsync(repoRoot, args.Skip(1).ToArray()),
                 "selftest" => await RunSelfTestAsync(repoRoot, args.Skip(1).ToArray()),
+                "pf3" => await RunPF3Async(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };
@@ -49,6 +50,7 @@ internal static class Program
         Console.WriteLine("  serve [--port 8080] [--pages]");
         Console.WriteLine("  check-startup <relHtmlPath> [--stage 1|2]");
         Console.WriteLine("  selftest <relHtmlPath> [--scales 1,1.25,1.5,2,2.25,3] [--offset 0] [--check-d4] [--visible]");
+        Console.WriteLine("  pf3 <relHtmlPath> [--visible]");
         Console.WriteLine("  check-links");
     }
 
@@ -363,6 +365,46 @@ internal static class Program
         bool pass = checkedPx > 1000 && badColor == 0 && badNeighbor == 0;
         Console.WriteLine($"  [{(pass ? "PASS" : "FAIL")}] D4 (scale={scale}): screenshot {img.Width}x{img.Height}, checked {checkedPx:N0} device px, non-BW={badColor}, same-neighbor={badNeighbor}");
         return pass;
+    }
+
+    private static async Task<int> RunPF3Async(string repoRoot, string[] args)
+    {
+        if (args.Length == 0)
+        {
+            Console.Error.WriteLine("Usage: pf3 <relHtmlPath> [--visible]");
+            return 1;
+        }
+        string relPath = args[0].Replace('\\', '/').TrimStart('/');
+        bool visible = args.Contains("--visible");
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+
+        var results = new Dictionary<double, (double Median, double P95, int Dropped, int Frames, int W, int H, bool Desync, bool Wrf, string Ver)>();
+        foreach (double scale in new[] { 1.0, 2.25, 3.0 })
+        {
+            await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: visible, width: 1280, height: 800);
+            await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/{relPath}", settleMs: 400);
+            await cdp.EvalAsync("window.__stage1App.display.readyPromise");
+            await Task.Delay(150);
+            var res = await cdp.EvalAsync("window.__measurePF3(35)", awaitPromise: true);
+            double med = res.GetProperty("medianMs").GetDouble();
+            double p95 = res.GetProperty("p95Ms").GetDouble();
+            int dropped = res.GetProperty("droppedFrames").GetInt32();
+            int frames = res.GetProperty("totalFrames").GetInt32();
+            int cw = res.GetProperty("canvasWidth").GetInt32();
+            int ch = res.GetProperty("canvasHeight").GetInt32();
+            bool desync = res.GetProperty("desynchronized").GetBoolean();
+            bool wrf = res.GetProperty("willReadFrequently").GetBoolean();
+            results[scale] = (med, p95, dropped, frames, cw, ch, desync, wrf, cdp.ChromeVersion);
+            Console.WriteLine($"  scale={scale,4}: canvas={cw}x{ch}, median={med:F4}ms, p95={p95:F4}ms, dropped={dropped}/{frames}, desync={desync}, willReadFreq={wrf}, mode={(visible ? "visible-GPU" : "headless")}, chrome={cdp.ChromeVersion}");
+        }
+
+        double t1 = results[1.0].Median;
+        double t3 = results[3.0].Median;
+        int drop3 = results[3.0].Dropped;
+        double ratio = t3 / Math.Max(0.05, t1);
+        bool pass = t3 < 0.5 && ratio < 2.5 && drop3 <= 1 && !results[3.0].Wrf;
+        Console.WriteLine($"[{(pass ? "PASS" : "FAIL")}] PF3: 3x median={t3:F4}ms (<0.5ms), 1x median={t1:F4}ms, ratio={ratio:F2}x (<2.5x), 3x dropped={drop3}, willReadFreq={results[3.0].Wrf}");
+        return pass ? 0 : 1;
     }
 
     private static async Task<int> RunCheckLinksAsync(string repoRoot)

@@ -86,24 +86,15 @@
       background: #ffffff;
       border-right: 1px solid var(--border);
       overflow: hidden;
-      touch-action: none;
       user-select: none;
       -webkit-user-select: none;
-      cursor: crosshair;
     }
-    .stage-placeholder {
-      position: absolute;
-      inset: 16px;
-      border: 2px dashed #cbd5e1;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      color: var(--muted);
-      pointer-events: none;
-      padding: 20px;
-      font-size: 0.95rem;
+    #draw-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
     }
     #pen-marker {
       position: absolute;
@@ -193,7 +184,7 @@
     .event-log {
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
       font-size: 0.72rem;
-      max-height: 130px;
+      max-height: 115px;
       overflow-y: auto;
       background: #f8fafc;
       border: 1px solid var(--border);
@@ -217,8 +208,8 @@
       position: fixed;
       right: 12px;
       bottom: 12px;
-      max-width: 440px;
-      max-height: 60vh;
+      max-width: 480px;
+      max-height: 68vh;
       overflow: auto;
       background: rgba(20, 26, 36, 0.94);
       color: #f8fafc;
@@ -249,14 +240,8 @@
     </header>
 
     <div class="workspace">
-      <main id="pen-area" class="stage-area" data-testid="pen-area" aria-label="Pen input area">
-        <div class="stage-placeholder">
-          <div>
-            <strong>Step 1 (Layer 0): Pen data readouts only</strong><br>
-            Hover or touch here with a pen or mouse to inspect live Pointer Events.<br>
-            No ink is drawn yet — surface and display are added in Step 2.
-          </div>
-        </div>
+      <main id="pen-area" class="stage-area" data-testid="pen-area" aria-label="Drawing area">
+        <canvas id="draw-canvas" data-testid="draw-canvas"></canvas>
         <div id="pen-marker" data-testid="pen-marker"></div>
       </main>
 
@@ -301,6 +286,9 @@
   <div id="selftest-overlay"></div>
 
   <script src="../shared/input/pointer-utils.js"></script>
+  <script src="../shared/surface/surface.js"></script>
+  <script src="../shared/surface/layers.js"></script>
+  <script src="../shared/display/display.js"></script>
   <script src="app.js"></script>
   <script src="selftest.js"></script>
 </body>

@@ -273,6 +273,114 @@
     }
     .layer-op-text { font-size: 11px; color: var(--muted); text-align: right; font-family: ui-monospace, Consolas, monospace; }
 
+    /* Custom HSV Classic Colour Picker (K1-K9) */
+    .colour-top-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 7px;
+    }
+    .fgbg-stack {
+      position: relative;
+      width: 38px;
+      height: 32px;
+      flex: none;
+    }
+    .swatch-bg, .swatch-fg {
+      position: absolute;
+      width: 24px;
+      height: 22px;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      cursor: pointer;
+    }
+    .swatch-bg { right: 0; bottom: 0; }
+    .swatch-fg { left: 0; top: 0; z-index: 2; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+    .colour-hex-input {
+      width: 76px;
+      height: 26px;
+      font: inherit;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 6px;
+    }
+    .colour-hex-input.invalid { border-color: var(--danger); }
+    .oklch-badge {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+      margin-left: auto;
+    }
+    .hsv-picker-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+    #sv-canvas {
+      width: 210px;
+      height: 210px;
+      aspect-ratio: 1 / 1;
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      touch-action: none;
+      cursor: crosshair;
+      flex: none;
+    }
+    #hue-canvas {
+      width: 22px;
+      height: 210px;
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      touch-action: none;
+      cursor: ns-resize;
+      flex: none;
+    }
+    .rgb-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin-bottom: 7px;
+      font-size: 11px;
+    }
+    .rgb-row label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--muted);
+    }
+    .rgb-row input {
+      width: 100%;
+      font: inherit;
+      font-size: 11px;
+      text-align: right;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 4px;
+    }
+    .recent-row {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+    }
+    .recent-swatch {
+      height: 20px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      cursor: pointer;
+      padding: 0;
+    }
+    .recent-swatch.empty { opacity: 0.35; cursor: default; }
+
     /* Brush Settings overlay drawer over the right-hand panel (starts closed; backdrop intercepts clicks so closing never paints) */
     #brush-settings-backdrop {
       position: fixed;
@@ -449,6 +557,31 @@
 
         <section class="panel-section">
           <div class="panel-header">
+            <h2 class="panel-title">Colour</h2>
+            <span class="oklch-badge" id="oklch-readout" title="OKLCH perceptual lightness">L 17%</span>
+          </div>
+          <div class="colour-top-row">
+            <div class="fgbg-stack" title="Foreground / Background colour (press X to swap)">
+              <div id="bg-swatch" class="swatch-bg" title="Background colour (click to swap)"></div>
+              <div id="fg-swatch" class="swatch-fg" title="Foreground colour"></div>
+            </div>
+            <button id="swap-colour-btn" type="button" class="panel-btn" title="Swap foreground and background (X)">⇄ X</button>
+            <input id="hex-input" type="text" class="colour-hex-input" value="#141a24" aria-label="Hex colour" title="Hex colour (#rgb or #rrggbb)">
+          </div>
+          <div class="hsv-picker-row">
+            <canvas id="sv-canvas" aria-label="Saturation and brightness square"></canvas>
+            <canvas id="hue-canvas" aria-label="Hue strip"></canvas>
+          </div>
+          <div class="rgb-row">
+            <label>R <input id="rgb-r-input" type="number" min="0" max="255" step="1" value="20"></label>
+            <label>G <input id="rgb-g-input" type="number" min="0" max="255" step="1" value="26"></label>
+            <label>B <input id="rgb-b-input" type="number" min="0" max="255" step="1" value="36"></label>
+          </div>
+          <div id="recent-colours" class="recent-row" aria-label="Recent colours"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
             <h2 class="panel-title">Layers</h2>
             <div class="icon-actions">
               <button id="layer-add-btn" type="button" title="New layer above current" aria-label="New layer">+</button>
@@ -546,6 +679,7 @@
   <script src="../shared/replay/strokes-data.js"></script>
   <script src="../shared/replay/recording.js"></script>
   <script src="../shared/pressure/pipeline.js"></script>
+  <script src="../shared/colour/colour.js"></script>
   <script src="../shared/surface/document.js"></script>
   <script src="../shared/surface/history.js"></script>
   <script src="../shared/brush/painter-brush.js"></script>

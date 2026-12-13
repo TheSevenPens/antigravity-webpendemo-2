@@ -23,6 +23,7 @@
     const Doc = global.PenKernel.document;
     const H = global.PenKernel.history;
     const P = global.PenKernel.pressure;
+    const Col = global.PenKernel.colour;
     const PB = global.PenKernel.painterBrush;
     const viewCanvas = app.viewCanvas;
     const display = app.display;
@@ -689,6 +690,342 @@
         `startsClosed=${startsClosed}, prevInk=${prevHasInk}, prevChanged=${prevChanged}, backdrop=${closedByBackdrop}, esc=${closedByEsc}`);
     }
 
+    // ==================== STEP 8: BRUSHES, TOOLS & COLOUR PICKER (T1-T5, S2-Hardness, K1-K9) ====================
+    {
+      function colWidth(docObj, layerIdx, x) {
+        let count = 0;
+        const px = docObj.layers[layerIdx].pixels;
+        for (let y = 0; y < docObj.height; y++) if (px[(y * docObj.width + x) * 4 + 3] > 100) count++;
+        return count;
+      }
+
+      // T1: Airbrush simulated clock (0.1s vs 0.6s in 16ms steps with 0 samples after down) + stall cap (<=10 dabs)
+      function runAirbrushDuration(ms) {
+        const da = new Doc.PainterDocument(120, 120, { initialLayers: 1 });
+        const ea = new PB.PainterBrushEngine(da);
+        const cfgA = PB.createDefaultBrushConfigs().airbrush;
+        cfgA.size = 48; cfgA.flow = 0.04; cfgA.rateHz = 60;
+        ea.begin({ x: 60, y: 60, pressure: 0.7, timeMs: 0 }, cfgA, { color: { r: 0, g: 0, b: 0 }, erase: false });
+        for (let t = 16; t <= ms; t += 16) ea.advanceAirbrushClock(t);
+        ea.end(null);
+        return da.layers[0].pixels[(60 * 120 + 60) * 4 + 3];
+      }
+      const air01 = runAirbrushDuration(100);
+      const air06 = runAirbrushDuration(600);
+      // Stall clamp: single jump straight to 600ms must add at most 10 dabs
+      const dStall = new Doc.PainterDocument(120, 120, { initialLayers: 1 });
+      const eStall = new PB.PainterBrushEngine(dStall);
+      const cfgSt = PB.createDefaultBrushConfigs().airbrush;
+      eStall.begin({ x: 60, y: 60, pressure: 0.7, timeMs: 0 }, cfgSt, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      const stallDabs = eStall.advanceAirbrushClock(600);
+      eStall.end(null);
+      check('T1', 'Airbrush builds up over 0.6s vs 0.1s with 0 samples; stall jump caps at 10 dabs',
+        air01 > 0 && air06 > air01 * 2.0 && stallDabs === 10,
+        `alpha@0.1s=${air01}, alpha@0.6s=${air06}, stallDabs=${stallDabs}`);
+
+      // T2: Pencil stretched along tilt (>1.6x) and round when upright (<1.15x), grain fixed to doc coords
+      const dp2 = new Doc.PainterDocument(200, 120, { initialLayers: 1 });
+      const ep2 = new PB.PainterBrushEngine(dp2);
+      const cfgP2 = PB.createDefaultBrushConfigs().pencil;
+      cfgP2.size = 24; cfgP2.grain = 0.45;
+      // Tilted dab at (50,60), azimuth 0 (along +X), altitude 25 deg
+      ep2.begin({ x: 50, y: 60, pressure: 0.9, azimuth: 0, altitude: 25 * Math.PI / 180, timeMs: 0 }, cfgP2, { color: { r: 0, g: 0, b: 0 } });
+      ep2.end(null);
+      // Upright dab at (150,60), altitude 90 deg
+      ep2.begin({ x: 150, y: 60, pressure: 0.9, azimuth: 0, altitude: Math.PI / 2, timeMs: 10 }, cfgP2, { color: { r: 0, g: 0, b: 0 } });
+      ep2.end(null);
+      function bbox(docObj, x0, x1, y0, y1) {
+        let minX = 9999, maxX = -1, minY = 9999, maxY = -1;
+        const p = docObj.layers[0].pixels;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          if (p[(y * docObj.width + x) * 4 + 3] > 60) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
+        }
+        return { w: maxX - minX + 1, h: maxY - minY + 1 };
+      }
+      const bTilt = bbox(dp2, 5, 95, 10, 110);
+      const bUp = bbox(dp2, 105, 195, 10, 110);
+      const tiltAspect = bTilt.w / Math.max(1, bTilt.h);
+      const upAspect = Math.max(bUp.w, bUp.h) / Math.max(1, Math.min(bUp.w, bUp.h));
+      check('T2', 'Pencil dab stretches >1.6x along tilt and stays round (<1.15x) when upright',
+        tiltAspect > 1.6 && upAspect < 1.15,
+        `tilted=${bTilt.w}x${bTilt.h} (${tiltAspect.toFixed(2)}x), upright=${bUp.w}x${bUp.h} (${upAspect.toFixed(2)}x)`);
+
+      // S2-Hardness: Soft Round (hardness 0) keeps full centre coverage and nominal size while softening edge
+      const dh = new Doc.PainterDocument(160, 80, { initialLayers: 1 });
+      const eh = new PB.PainterBrushEngine(dh);
+      const cfgHard = PB.createDefaultBrushConfigs().round;
+      cfgHard.size = 32; cfgHard.hardness = 1.0;
+      eh.begin({ x: 40, y: 40, pressure: 1.0, timeMs: 0 }, cfgHard, { color: { r: 0, g: 0, b: 0 } });
+      eh.end(null);
+      const cfgSoft = PB.createDefaultBrushConfigs().round;
+      cfgSoft.size = 32; cfgSoft.hardness = 0.0;
+      eh.begin({ x: 120, y: 40, pressure: 1.0, timeMs: 10 }, cfgSoft, { color: { r: 0, g: 0, b: 0 } });
+      eh.end(null);
+      const softCenterA = dh.layers[0].pixels[(40 * 160 + 120) * 4 + 3];
+      const softMidEdgeA = dh.layers[0].pixels[(40 * 160 + 130) * 4 + 3]; // 10px from center (radius 16)
+      const hardMidEdgeA = dh.layers[0].pixels[(40 * 160 + 50) * 4 + 3];
+      check('S2-Hardness', 'Soft Round (hardness 0) keeps full centre coverage & smooth falloff vs Hard Round',
+        softCenterA >= 245 && softMidEdgeA > 20 && softMidEdgeA < 200 && hardMidEdgeA === 255,
+        `softCenter=${softCenterA}, soft@+10px=${softMidEdgeA}, hard@+10px=${hardMidEdgeA}`);
+
+      // T3 & K8: Alt + pen contact picks exact colour from document composite (zoomed out & rotated!) and paints NOTHING
+      const dt3 = new Doc.PainterDocument(200, 200, { initialLayers: 2 });
+      const ht3 = new H.HistoryManager(dt3);
+      // Paint solid (42, 165, 211) on layer 0 at (100,100) and solid grey (120, 120, 120) at (150, 100)
+      for (let y = 80; y < 120; y++) {
+        for (let x = 80; x < 120; x++) {
+          const o = (y * 200 + x) * 4;
+          dt3.layers[0].pixels[o] = 42; dt3.layers[0].pixels[o + 1] = 165; dt3.layers[0].pixels[o + 2] = 211; dt3.layers[0].pixels[o + 3] = 255;
+        }
+        for (let x = 135; x < 165; x++) {
+          const o = (y * 200 + x) * 4;
+          dt3.layers[0].pixels[o] = 120; dt3.layers[0].pixels[o + 1] = 120; dt3.layers[0].pixels[o + 2] = 120; dt3.layers[0].pixels[o + 3] = 255;
+        }
+      }
+      dt3.activeLayerId = dt3.layers[1].id; // active layer 1 is blank!
+      app.replaceDocument(dt3, ht3);
+      app.view.zoom = 0.5; app.view.angleDeg = 27; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = viewCanvas.width * 0.4; app.view.panY = viewCanvas.height * 0.3;
+      app.renderViewFull();
+      app.colourState.setFgHsv(215, 0.8, 0.8);
+      app.syncColourUI();
+
+      const vpT3 = app.view.docToView(100.5, 100.5);
+      const cpT3 = display.docToClient(vpT3.x, vpT3.y);
+      viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 401, pointerType: 'pen', isPrimary: true, altKey: true, clientX: cpT3.x, clientY: cpT3.y, buttons: 1, pressure: 0.7 }));
+      viewCanvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 401, pointerType: 'pen', isPrimary: true, altKey: false, clientX: cpT3.x, clientY: cpT3.y, buttons: 0, pressure: 0 }));
+      const picked1 = app.colourState.getFgRgb();
+      const hueBeforeGreyPick = app.colourState.fg.h;
+      // Now Alt-pick grey at (150, 100): must keep hueBeforeGreyPick!
+      const vpGrey = app.view.docToView(150.5, 100.5);
+      const cpGrey = display.docToClient(vpGrey.x, vpGrey.y);
+      viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 402, pointerType: 'pen', isPrimary: true, altKey: true, clientX: cpGrey.x, clientY: cpGrey.y, buttons: 1, pressure: 0.7 }));
+      viewCanvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 402, pointerType: 'pen', isPrimary: true, altKey: false, clientX: cpGrey.x, clientY: cpGrey.y, buttons: 0, pressure: 0 }));
+      const pickedGrey = app.colourState.getFgRgb();
+      const hueKeptOnGreyPick = Math.abs(app.colourState.fg.h - hueBeforeGreyPick) < 1e-6;
+      // Verify active layer 1 has 0 ink and 0 undo steps
+      let layer1Alpha = 0;
+      for (let i = 3; i < dt3.layers[1].pixels.length; i += 4) if (dt3.layers[1].pixels[i] > layer1Alpha) layer1Alpha = dt3.layers[1].pixels[i];
+      check('T3', 'Alt + pen contact picks exact composite colour from document data & paints nothing',
+        picked1.r === 42 && picked1.g === 165 && picked1.b === 211 && layer1Alpha === 0 && ht3.undoStack.length === 0,
+        `picked=[${picked1.r},${picked1.g},${picked1.b}], layer1MaxA=${layer1Alpha}, undo=${ht3.undoStack.length}`);
+      check('K8', 'Alt + pen eyedropper updates colour picker, preserves hue on grey, paints nothing',
+        picked1.r === 42 && picked1.g === 165 && picked1.b === 211 && pickedGrey.r === 120 && hueKeptOnGreyPick && layer1Alpha === 0,
+        `grey=[${pickedGrey.r},${pickedGrey.g},${pickedGrey.b}], hueKept=${hueKeptOnGreyPick}`);
+
+      // T4: Exported PNG is document size and holds document pixels (while view is zoomed out & rotated)
+      const blobT4 = await app.exportPngBlob(true);
+      const bmpT4 = await createImageBitmap(blobT4);
+      const cT4 = document.createElement('canvas'); cT4.width = bmpT4.width; cT4.height = bmpT4.height;
+      cT4.getContext('2d').drawImage(bmpT4, 0, 0);
+      const pxT4 = cT4.getContext('2d').getImageData(100, 100, 1, 1).data;
+      check('T4', 'Exported PNG matches document size (200x200) and exact document pixels',
+        bmpT4.width === 200 && bmpT4.height === 200 && pxT4[0] === 42 && pxT4[1] === 165 && pxT4[2] === 211 && pxT4[3] === 255,
+        `png=${bmpT4.width}x${bmpT4.height}, px@100,100=[${pxT4[0]},${pxT4[1]},${pxT4[2]},${pxT4[3]}]`);
+
+      // T5: Per-brush independent curves (Round 10%..80% vs Pencil straight) + pen eraser end (buttons=32) leaves chosen brush intact
+      const dt5 = new Doc.PainterDocument(240, 240, { initialLayers: 1 });
+      const ht5 = new H.HistoryManager(dt5);
+      app.replaceDocument(dt5, ht5);
+      app.view.zoom = 1.0; app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = 100; app.view.panY = 80; app.renderViewFull();
+
+      const saveRound = JSON.parse(JSON.stringify(app.brushConfigs.round));
+      const savePencil = JSON.parse(JSON.stringify(app.brushConfigs.pencil));
+      app.setBrush('round');
+      app.setEraseMode(false);
+      app.brushConfigs.round.size = 32;
+      app.brushConfigs.round.minWidth = 0;
+      app.brushConfigs.round.taper = 0;
+      app.brushConfigs.round.hardness = 1;
+      app.brushConfigs.round.curve = { low: 0.10, high: 0.80, bend: 0 };
+      app.brushConfigs.pencil.curve = { low: 0, high: 1, bend: 0 };
+      app.brushConfigs.pencil.minWidth = 1.2;
+
+      function dispatchDocStroke(x0, y0, x1, y1, p, buttons) {
+        const c0 = display.docToClient(app.view.docToView(x0, y0).x, app.view.docToView(x0, y0).y);
+        const c1 = display.docToClient(app.view.docToView(x1, y1).x, app.view.docToView(x1, y1).y);
+        viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 405, pointerType: 'pen', isPrimary: true, clientX: c0.x, clientY: c0.y, buttons, pressure: p }));
+        viewCanvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 405, pointerType: 'pen', isPrimary: true, clientX: c1.x, clientY: c1.y, buttons, pressure: p }));
+        viewCanvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 405, pointerType: 'pen', isPrimary: true, clientX: c1.x, clientY: c1.y, buttons: 0, pressure: 0 }));
+      }
+      // Three Round strokes at 5%, 45%, 80% pressure
+      dispatchDocStroke(20, 40, 100, 40, 0.05, 1);  // dead zone -> 0 px
+      dispatchDocStroke(20, 100, 100, 100, 0.45, 1); // mid -> 16 px
+      dispatchDocStroke(20, 170, 100, 170, 0.80, 1); // cap -> 32 px
+      function bandHeight(docObj, x, yMin, yMax) {
+        let count = 0;
+        const px = docObj.layers[0].pixels;
+        for (let y = yMin; y < yMax; y++) if (px[(y * docObj.width + x) * 4 + 3] > 100) count++;
+        return count;
+      }
+      const w05 = bandHeight(dt5, 60, 10, 70);
+      const w45 = bandHeight(dt5, 60, 75, 130);
+      const w80 = bandHeight(dt5, 60, 140, 210);
+
+      // Erase across the 80% stroke at x=60 using PEN ERASER END (buttons=32) while Round is selected!
+      dispatchDocStroke(60, 150, 60, 190, 0.8, 32);
+      const erasedMidA = dt5.layers[0].pixels[(170 * 240 + 60) * 4 + 3];
+      const stillRound = app.getBrushId() === 'round' && app.getEraseMode() === false;
+
+      // Switch to Pencil -> its curve must still be (0, 1, 0) and it must still paint at 5% pressure!
+      app.setBrush('pencil');
+      const pencilStraight = app.brushConfigs.pencil.curve.low === 0 && app.brushConfigs.pencil.curve.high === 1;
+      dispatchDocStroke(140, 40, 210, 40, 0.05, 1);
+      const pencilAt05 = bandHeight(dt5, 175, 25, 55);
+
+      Object.assign(app.brushConfigs.round, saveRound);
+      Object.assign(app.brushConfigs.pencil, savePencil);
+      app.setBrush('round');
+
+      check('T5', 'Round 10-80% gives 0/16/32px; Pencil curve independent & paints at 5%; pen eraser end leaves Round selected',
+        w05 === 0 && Math.abs(w45 - 16) <= 2 && Math.abs(w80 - 32) <= 2 && pencilStraight && pencilAt05 > 0 && erasedMidA === 0 && stillRound,
+        `roundW=[${w05},${w45},${w80}], pencil@5%=${pencilAt05}px, erasedA=${erasedMidA}, stillRound=${stillRound}`);
+
+      // K1: 5,832 (18x18x18) RGB colours survive RGB -> HSV -> RGB exactly
+      let k1Err = 0;
+      for (let r = 0; r <= 255; r += 15) {
+        for (let g = 0; g <= 255; g += 15) {
+          for (let b = 0; b <= 255; b += 15) {
+            const hsv = Col.rgbToHsv(r, g, b, 0);
+            const back = Col.hsvToRgb(hsv.h, hsv.s, hsv.v);
+            if (back.r !== r || back.g !== g || back.b !== b) k1Err++;
+          }
+        }
+      }
+      check('K1', '5,832 RGB colours survive RGB -> HSV -> RGB round-trip exactly',
+        k1Err === 0, `checked=5832, mismatches=${k1Err}`);
+
+      // K2: Hue kept through grey (saturation -> 0 -> back, AND picking a grey)
+      const cs2 = new Col.ColourState();
+      cs2.setFgHsv(210, 0.8, 0.7);
+      cs2.setFgHsv(null, 0, 0.7);
+      const hAfterS0 = cs2.fg.h;
+      cs2.setFgHsv(null, 0.8, 0.7);
+      const hAfterBack = cs2.fg.h;
+      cs2.setFgRgb(128, 128, 128);
+      const hAfterPickGrey = cs2.fg.h;
+      check('K2', 'Hue is kept through grey (saturation 0 and back, and picking grey)',
+        Math.abs(hAfterS0 - 210) < 1e-6 && Math.abs(hAfterBack - 210) < 1e-6 && Math.abs(hAfterPickGrey - 210) < 1e-6,
+        `hues=[${hAfterS0}, ${hAfterBack}, ${hAfterPickGrey}]`);
+
+      // K3: Hex #rgb and #rrggbb accepted; half-typed/invalid rejected without changing colour
+      const cs3 = new Col.ColourState();
+      const ok3a = cs3.setFgHex('#f0a');
+      const rgb3a = cs3.getFgRgb();
+      const ok3b = cs3.setFgHex('1a2b3c');
+      const rgb3b = cs3.getFgRgb();
+      const bad1 = cs3.setFgHex('#12');
+      const bad2 = cs3.setFgHex('#gggggg');
+      const bad3 = cs3.setFgHex('');
+      const rgbAfterBad = cs3.getFgRgb();
+      check('K3', 'Hex accepts #rgb and #rrggbb; rejects invalid/half-typed without changing colour',
+        ok3a && rgb3a.r === 255 && rgb3a.g === 0 && rgb3a.b === 170 &&
+        ok3b && rgb3b.r === 0x1a && rgb3b.g === 0x2b && rgb3b.b === 0x3c &&
+        !bad1 && !bad2 && !bad3 &&
+        rgbAfterBad.r === 0x1a && rgbAfterBad.g === 0x2b && rgbAfterBad.b === 0x3c,
+        `short=${ok3a}, full=${ok3b}, badRejected=${!bad1 && !bad2 && !bad3}`);
+
+      // K4: Dragging in HSV square: square within 1 devPx, S across, V up, clamps past edges, 0 ink, 0 undo
+      const dk4 = new Doc.PainterDocument(128, 128, { initialLayers: 1 });
+      const hk4 = new H.HistoryManager(dk4);
+      app.replaceDocument(dk4, hk4);
+      await waitFrames(2);
+      const sv = app.svCanvas;
+      const sr = sv.getBoundingClientRect();
+      const dpr4 = window.devicePixelRatio || 1;
+      const svSquareOk = sv.width >= 180 && Math.abs(sv.width - sv.height) <= 1 && Math.abs(sr.width * dpr4 - sr.height * dpr4) <= 1.05;
+      app.colourState.setFgHsv(120, 0.5, 0.5);
+      // Drag past top-right (+40px right, -40px up -> s=1, v=1) then past bottom-left (-40px left, +40px down -> s=0, v=0)
+      sv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 410, pointerType: 'pen', clientX: sr.left + sr.width * 0.5, clientY: sr.top + sr.height * 0.5, buttons: 1 }));
+      sv.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 410, pointerType: 'pen', clientX: sr.right + 40, clientY: sr.top - 40, buttons: 1 }));
+      const clampTR = { s: app.colourState.fg.s, v: app.colourState.fg.v };
+      sv.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 410, pointerType: 'pen', clientX: sr.left - 40, clientY: sr.bottom + 40, buttons: 1 }));
+      const clampBL = { s: app.colourState.fg.s, v: app.colourState.fg.v };
+      sv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 410, pointerType: 'pen', clientX: sr.left - 40, clientY: sr.bottom + 40, buttons: 0 }));
+      check('K4', 'HSV square is square <=1 devPx; drag sets S/V, clamps past edges, 0 ink & 0 undo',
+        svSquareOk && clampTR.s === 1 && clampTR.v === 1 && clampBL.s === 0 && clampBL.v === 0 && !global.__penAppHasInk() && hk4.undoStack.length === 0,
+        `sv=${sv.width}x${sv.height}, TR=(${clampTR.s},${clampTR.v}), BL=(${clampBL.s},${clampBL.v})`);
+
+      // K5: Recent colours: newest first, no duplicates, max 8
+      const cs5 = new Col.ColourState();
+      for (let i = 0; i < 10; i++) cs5.recordStrokeColor({ r: i * 25, g: 10, b: 20 });
+      // Re-use colour #5 (r=125) -> moves to index 0 with no duplicate!
+      cs5.recordStrokeColor({ r: 125, g: 10, b: 20 });
+      const uniqueHex = new Set(cs5.recent.map(x => x.hex)).size;
+      check('K5', 'Recent colours: newest first, no duplicates, capped at 8',
+        cs5.recent.length === 8 && cs5.recent[0].r === 125 && cs5.recent[1].r === 225 && uniqueHex === 8,
+        `len=${cs5.recent.length}, top2=[${cs5.recent[0].r},${cs5.recent[1].r}], unique=${uniqueHex}`);
+
+      // K6: Colour joins recent ONLY on stroke use (not picker drag); single dab centre is exact picked RGB
+      app.colourState.recent.length = 0;
+      app.colourState.setFgRgb(213, 67, 149);
+      app.syncColourUI();
+      // Drag SV square to pick another colour -> recent must STILL be empty!
+      sv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 411, pointerType: 'pen', clientX: sr.left + sr.width * 0.75, clientY: sr.top + sr.height * 0.25, buttons: 1 }));
+      sv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 411, pointerType: 'pen', clientX: sr.left + sr.width * 0.75, clientY: sr.top + sr.height * 0.25, buttons: 0 }));
+      const recentAfterDrag = app.colourState.recent.length;
+      // Set exact colour (213, 67, 149) and paint 1 opaque hard Round dab at (64, 64)
+      app.colourState.setFgRgb(213, 67, 149);
+      app.syncColourUI();
+      app.setBrush('round'); app.setEraseMode(false);
+      const saveOp6 = app.brushConfigs.round.opacity;
+      const saveH6 = app.brushConfigs.round.hardness;
+      const saveSz6 = app.brushConfigs.round.size;
+      app.brushConfigs.round.opacity = 1.0; app.brushConfigs.round.hardness = 1.0; app.brushConfigs.round.size = 20;
+      app.view.zoom = 1.0; app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = 120; app.view.panY = 80; app.renderViewFull();
+      const cp6 = display.docToClient(app.view.docToView(64, 64).x, app.view.docToView(64, 64).y);
+      viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 412, pointerType: 'pen', isPrimary: true, clientX: cp6.x, clientY: cp6.y, buttons: 1, pressure: 1.0 }));
+      viewCanvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 412, pointerType: 'pen', isPrimary: true, clientX: cp6.x, clientY: cp6.y, buttons: 0, pressure: 0 }));
+      const dabPx = dk4.sampleCompositePixel(64, 64, true);
+      const recentAfterStroke = app.colourState.recent.length;
+      const recentTopHex = recentAfterStroke > 0 ? app.colourState.recent[0].hex : '';
+      app.brushConfigs.round.opacity = saveOp6; app.brushConfigs.round.hardness = saveH6; app.brushConfigs.round.size = saveSz6;
+      check('K6', 'Colour joins recent only on stroke use (not picker drag); dab centre is exact picked RGB',
+        recentAfterDrag === 0 && recentAfterStroke === 1 && recentTopHex === '#d54395' &&
+        dabPx[0] === 213 && dabPx[1] === 67 && dabPx[2] === 149,
+        `afterDrag=${recentAfterDrag}, afterStroke=${recentAfterStroke} (${recentTopHex}), dab=[${dabPx[0]},${dabPx[1]},${dabPx[2]}]`);
+
+      // K7: Swap exchanges foreground and background exactly, and back
+      app.colourState.fg = Col.rgbToHsv(200, 40, 80, 0);
+      app.colourState.bg = Col.rgbToHsv(30, 190, 120, 0);
+      app.syncColourUI();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+      const swappedFg = app.colourState.getFgRgb();
+      const swappedBg = app.colourState.getBgRgb();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'X', bubbles: true }));
+      const backFg = app.colourState.getFgRgb();
+      const backBg = app.colourState.getBgRgb();
+      check('K7', 'Swap (X) exchanges foreground and background exactly, and back',
+        swappedFg.r === 30 && swappedFg.g === 190 && swappedFg.b === 120 &&
+        swappedBg.r === 200 && swappedBg.g === 40 && swappedBg.b === 80 &&
+        backFg.r === 200 && backFg.g === 40 && backFg.b === 80 &&
+        backBg.r === 30 && backBg.g === 190 && backBg.b === 120,
+        `swappedFg=[${swappedFg.r},${swappedFg.g},${swappedFg.b}]`);
+
+      // K9: OKLCH perceptual lightness puts yellow (~96.8%) far above blue (~45.2%) while both have HSV V=100%
+      const lYellow = Col.rgbToOklchLightness(255, 255, 0) * 100;
+      const lBlue = Col.rgbToOklchLightness(0, 0, 255) * 100;
+      const vYellow = Col.rgbToHsv(255, 255, 0, 0).v;
+      const vBlue = Col.rgbToHsv(0, 0, 255, 0).v;
+      check('K9', 'OKLCH lightness puts yellow (~96.8%) far above blue (~45.2%) despite equal HSV V=100%',
+        vYellow === 1 && vBlue === 1 && Math.abs(lYellow - 96.8) < 0.5 && Math.abs(lBlue - 45.2) < 0.5,
+        `yellow L=${lYellow.toFixed(1)}% (V=100%), blue L=${lBlue.toFixed(1)}% (V=100%)`);
+
+      // Reset colour state & original doc cleanly
+      app.colourState.recent.length = 0;
+      app.colourState.setFgRgb(20, 26, 36);
+      app.colourState.bg = { h: 218, s: 0, v: 1 };
+      app.syncColourUI();
+      app.replaceDocument(origDoc, origHist);
+      app.view.fitDocument(origDoc.width, origDoc.height, viewCanvas.width, viewCanvas.height);
+      app.renderViewFull();
+    }
+
     // PF7 at end on restored 4000x3000 doc
     {
       const smallDocRect = { x: 1800, y: 1300, w: 128, h: 128 };
@@ -706,7 +1043,7 @@
     }
 
     const passed = results.filter(r => r.pass).length;
-    const report = { done: true, stage: 'stage-2-step-7', passed, total: results.length, results };
+    const report = { done: true, stage: 'stage-2-step-8', passed, total: results.length, results };
     global.__selftest = report;
 
     const overlay = document.getElementById('selftest-overlay');

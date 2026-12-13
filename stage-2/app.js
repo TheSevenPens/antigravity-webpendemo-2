@@ -6,6 +6,7 @@
   const V = global.PenKernel.view;
   const R = global.PenKernel.replay;
   const P = global.PenKernel.pressure;
+  const Col = global.PenKernel.colour;
   const Doc = global.PenKernel.document;
   const H = global.PenKernel.history;
   const PB = global.PenKernel.painterBrush;
@@ -86,6 +87,20 @@
   const bsGrain = document.getElementById('bs-grain');
   const bsGrainNum = document.getElementById('bs-grain-num');
 
+  const fgSwatch = document.getElementById('fg-swatch');
+  const bgSwatch = document.getElementById('bg-swatch');
+  const swapColourBtn = document.getElementById('swap-colour-btn');
+  const hexInput = document.getElementById('hex-input');
+  const oklchReadout = document.getElementById('oklch-readout');
+  const svCanvas = document.getElementById('sv-canvas');
+  const svCtx = svCanvas.getContext('2d');
+  const hueCanvas = document.getElementById('hue-canvas');
+  const hueCtx = hueCanvas.getContext('2d');
+  const rgbRInput = document.getElementById('rgb-r-input');
+  const rgbGInput = document.getElementById('rgb-g-input');
+  const rgbBInput = document.getElementById('rgb-b-input');
+  const recentColoursEl = document.getElementById('recent-colours');
+
   const layersListEl = document.getElementById('layers-list');
   const layerAddBtn = document.getElementById('layer-add-btn');
   const layerDupBtn = document.getElementById('layer-dup-btn');
@@ -112,14 +127,14 @@
 
   let currentBrushId = 'round';
   let eraseMode = false;
-  let brushColor = { r: 0.08, g: 0.1, b: 0.14 };
+  const colourState = new Col.ColourState();
   let lastLiveRawP = null;
   let lastLiveCurvedP = null;
 
   let lastViewW = 0, lastViewH = 0, initializedView = false;
   let spaceDown = false;
   let activePointerId = null;
-  let activeMode = null; // 'paint' | 'pan'
+  let activeMode = null; // 'paint' | 'pan' | 'eyedropper'
   let suppressPaintUntilUp = false;
   let lastPanViewX = 0, lastPanViewY = 0;
   let lastOverlayBounds = null;
@@ -162,7 +177,7 @@
       curve: Object.assign({}, cfg.curve)
     });
     previewEngine.playStroke(previewStrokeSamples, previewCfg, {
-      color: cfg.id === 'eraser' ? { r: 0, g: 0, b: 0 } : brushColor,
+      color: cfg.id === 'eraser' ? { r: 0, g: 0, b: 0 } : colourState.getFgUnit(),
       erase: cfg.id === 'eraser'
     });
     previewDoc.composeToImageData(previewImgData, 0, 0, PREVIEW_W, PREVIEW_H, true);
@@ -450,6 +465,245 @@
   bindPairedControl(bsFlow, bsFlowNum, v => { activeBrushConfig().flow = v / 100; renderBrushPreview(); });
   bindPairedControl(bsRate, bsRateNum, v => { activeBrushConfig().rateHz = v; renderBrushPreview(); });
   bindPairedControl(bsGrain, bsGrainNum, v => { activeBrushConfig().grain = v / 100; renderBrushPreview(); });
+
+  // ==================== CUSTOM HSV CLASSIC COLOUR PICKER (K1-K9) ====================
+  let svDragging = false;
+  let hueDragging = false;
+
+  function syncPickerCanvasSizes() {
+    const dpr = window.devicePixelRatio || 1;
+    const sr = svCanvas.getBoundingClientRect();
+    const svSide = Math.max(1, Math.round(Math.min(sr.width || 210, sr.height || 210) * dpr));
+    if (svCanvas.width !== svSide || svCanvas.height !== svSide) {
+      svCanvas.width = svSide;
+      svCanvas.height = svSide;
+    }
+    const hr = hueCanvas.getBoundingClientRect();
+    const hw = Math.max(1, Math.round((hr.width || 22) * dpr));
+    const hh = Math.max(1, Math.round((hr.height || 210) * dpr));
+    if (hueCanvas.width !== hw || hueCanvas.height !== hh) {
+      hueCanvas.width = hw;
+      hueCanvas.height = hh;
+    }
+  }
+
+  const svObserver = new ResizeObserver(function (entries) {
+    const entry = entries[0];
+    if (!entry) return;
+    const box = entry.devicePixelContentBoxSize && entry.devicePixelContentBoxSize[0];
+    const side = box
+      ? Math.max(1, Math.min(box.inlineSize, box.blockSize))
+      : Math.max(1, Math.round(Math.min(entry.contentRect.width, entry.contentRect.height) * (window.devicePixelRatio || 1)));
+    if (side > 1 && (svCanvas.width !== side || svCanvas.height !== side)) {
+      svCanvas.width = side;
+      svCanvas.height = side;
+      renderSvSquare();
+    }
+  });
+  try { svObserver.observe(svCanvas, { box: 'device-pixel-content-box' }); }
+  catch (_) { svObserver.observe(svCanvas); }
+
+  const hueObserver = new ResizeObserver(function (entries) {
+    const entry = entries[0];
+    if (!entry) return;
+    const box = entry.devicePixelContentBoxSize && entry.devicePixelContentBoxSize[0];
+    const dpr = window.devicePixelRatio || 1;
+    const hw = box ? Math.max(1, box.inlineSize) : Math.max(1, Math.round(entry.contentRect.width * dpr));
+    const hh = box ? Math.max(1, box.blockSize) : Math.max(1, Math.round(entry.contentRect.height * dpr));
+    if (hw > 1 && hh > 1 && (hueCanvas.width !== hw || hueCanvas.height !== hh)) {
+      hueCanvas.width = hw;
+      hueCanvas.height = hh;
+      renderHueStrip();
+    }
+  });
+  try { hueObserver.observe(hueCanvas, { box: 'device-pixel-content-box' }); }
+  catch (_) { hueObserver.observe(hueCanvas); }
+
+  function renderSvSquare() {
+    const w = svCanvas.width, h = svCanvas.height;
+    if (w <= 0 || h <= 0) return;
+    const pure = Col.hsvToRgb(colourState.fg.h, 1, 1);
+    svCtx.fillStyle = `rgb(${pure.r},${pure.g},${pure.b})`;
+    svCtx.fillRect(0, 0, w, h);
+
+    // Saturation gradient left (white) -> right (transparent)
+    const gWhite = svCtx.createLinearGradient(0, 0, w, 0);
+    gWhite.addColorStop(0, 'rgba(255,255,255,1)');
+    gWhite.addColorStop(1, 'rgba(255,255,255,0)');
+    svCtx.fillStyle = gWhite;
+    svCtx.fillRect(0, 0, w, h);
+
+    // Value gradient top (transparent) -> bottom (black)
+    const gBlack = svCtx.createLinearGradient(0, 0, 0, h);
+    gBlack.addColorStop(0, 'rgba(0,0,0,0)');
+    gBlack.addColorStop(1, 'rgba(0,0,0,1)');
+    svCtx.fillStyle = gBlack;
+    svCtx.fillRect(0, 0, w, h);
+
+    // Reticle at (s, 1-v)
+    const dpr = window.devicePixelRatio || 1;
+    const cx = colourState.fg.s * (w - 1);
+    const cy = (1 - colourState.fg.v) * (h - 1);
+    const r = 6 * dpr;
+    svCtx.beginPath(); svCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    svCtx.lineWidth = Math.max(2, 2 * dpr); svCtx.strokeStyle = '#ffffff'; svCtx.stroke();
+    svCtx.beginPath(); svCtx.arc(cx, cy, Math.max(1, r - 1.5 * dpr), 0, Math.PI * 2);
+    svCtx.lineWidth = Math.max(1, dpr); svCtx.strokeStyle = '#0f172a'; svCtx.stroke();
+  }
+
+  function renderHueStrip() {
+    const w = hueCanvas.width, h = hueCanvas.height;
+    if (w <= 0 || h <= 0) return;
+    const grad = hueCtx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#ff0000');
+    grad.addColorStop(1 / 6, '#ffff00');
+    grad.addColorStop(2 / 6, '#00ff00');
+    grad.addColorStop(3 / 6, '#00ffff');
+    grad.addColorStop(4 / 6, '#0000ff');
+    grad.addColorStop(5 / 6, '#ff00ff');
+    grad.addColorStop(1, '#ff0000');
+    hueCtx.fillStyle = grad;
+    hueCtx.fillRect(0, 0, w, h);
+
+    const dpr = window.devicePixelRatio || 1;
+    const y = (colourState.fg.h / 360) * (h - 1);
+    hueCtx.strokeStyle = '#ffffff';
+    hueCtx.lineWidth = Math.max(2, 2 * dpr);
+    hueCtx.strokeRect(1, y - 3 * dpr, w - 2, 6 * dpr);
+    hueCtx.strokeStyle = '#0f172a';
+    hueCtx.lineWidth = Math.max(1, dpr);
+    hueCtx.strokeRect(0.5, y - 4 * dpr, w - 1, 8 * dpr);
+  }
+
+  function renderRecentColours() {
+    recentColoursEl.textContent = '';
+    for (let i = 0; i < colourState.maxRecent; i++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-swatch';
+      const item = colourState.recent[i];
+      if (item) {
+        btn.style.background = item.hex;
+        btn.title = item.hex;
+        btn.setAttribute('aria-label', 'Recent colour ' + item.hex);
+        btn.addEventListener('click', () => {
+          colourState.setFgRgb(item.r, item.g, item.b);
+          syncColourUI();
+        });
+      } else {
+        btn.classList.add('empty');
+        btn.disabled = true;
+        btn.title = 'Empty recent slot';
+      }
+      recentColoursEl.appendChild(btn);
+    }
+  }
+
+  function syncColourUI(skipHexField) {
+    syncPickerCanvasSizes();
+    const fg = colourState.getFgRgb();
+    const fgHex = colourState.getFgHex();
+    const bgHex = colourState.getBgHex();
+    fgSwatch.style.background = fgHex;
+    bgSwatch.style.background = bgHex;
+    if (!skipHexField && document.activeElement !== hexInput) {
+      hexInput.value = fgHex;
+      hexInput.classList.remove('invalid');
+    }
+    if (document.activeElement !== rgbRInput) rgbRInput.value = String(fg.r);
+    if (document.activeElement !== rgbGInput) rgbGInput.value = String(fg.g);
+    if (document.activeElement !== rgbBInput) rgbBInput.value = String(fg.b);
+    oklchReadout.textContent = 'L ' + colourState.getFgOklchPercent().toFixed(1) + '%';
+    renderSvSquare();
+    renderHueStrip();
+    renderRecentColours();
+    if (bsBackdrop.classList.contains('open')) renderBrushPreview();
+    updateViewControls();
+  }
+
+  function updateSvFromPointer(ev) {
+    const r = svCanvas.getBoundingClientRect();
+    const s = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+    const v = Math.max(0, Math.min(1, 1 - (ev.clientY - r.top) / Math.max(1, r.height)));
+    colourState.setFgHsv(null, s, v);
+    syncColourUI();
+  }
+
+  svCanvas.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    svDragging = true;
+    try { svCanvas.setPointerCapture(ev.pointerId); } catch (_) {}
+    updateSvFromPointer(ev);
+  });
+  svCanvas.addEventListener('pointermove', ev => {
+    if (!svDragging) return;
+    ev.stopPropagation();
+    updateSvFromPointer(ev);
+  });
+  svCanvas.addEventListener('pointerup', ev => { if (svDragging) { ev.stopPropagation(); svDragging = false; } });
+  svCanvas.addEventListener('pointercancel', () => { svDragging = false; });
+
+  function updateHueFromPointer(ev) {
+    const r = hueCanvas.getBoundingClientRect();
+    const t = Math.max(0, Math.min(1, (ev.clientY - r.top) / Math.max(1, r.height)));
+    colourState.setFgHsv(t >= 1 ? 359.999 : t * 360, null, null);
+    syncColourUI();
+  }
+
+  hueCanvas.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    hueDragging = true;
+    try { hueCanvas.setPointerCapture(ev.pointerId); } catch (_) {}
+    updateHueFromPointer(ev);
+  });
+  hueCanvas.addEventListener('pointermove', ev => {
+    if (!hueDragging) return;
+    ev.stopPropagation();
+    updateHueFromPointer(ev);
+  });
+  hueCanvas.addEventListener('pointerup', ev => { if (hueDragging) { ev.stopPropagation(); hueDragging = false; } });
+  hueCanvas.addEventListener('pointercancel', () => { hueDragging = false; });
+
+  function swapColours() {
+    colourState.swapFgBg();
+    syncColourUI();
+  }
+  swapColourBtn.addEventListener('click', swapColours);
+  bgSwatch.addEventListener('click', swapColours);
+
+  hexInput.addEventListener('input', () => {
+    const ok = colourState.setFgHex(hexInput.value);
+    hexInput.classList.toggle('invalid', !ok);
+    if (ok) syncColourUI(true);
+  });
+  hexInput.addEventListener('change', () => {
+    const ok = colourState.setFgHex(hexInput.value);
+    if (ok) {
+      hexInput.classList.remove('invalid');
+      hexInput.value = colourState.getFgHex();
+      syncColourUI(true);
+    } else {
+      hexInput.classList.remove('invalid');
+      hexInput.value = colourState.getFgHex();
+    }
+  });
+  hexInput.addEventListener('blur', () => {
+    hexInput.classList.remove('invalid');
+    hexInput.value = colourState.getFgHex();
+  });
+
+  function onRgbFieldChange() {
+    const r = Math.max(0, Math.min(255, parseInt(rgbRInput.value, 10) || 0));
+    const g = Math.max(0, Math.min(255, parseInt(rgbGInput.value, 10) || 0));
+    const b = Math.max(0, Math.min(255, parseInt(rgbBInput.value, 10) || 0));
+    colourState.setFgRgb(r, g, b);
+    syncColourUI();
+  }
+  rgbRInput.addEventListener('change', onRgbFieldChange);
+  rgbGInput.addEventListener('change', onRgbFieldChange);
+  rgbBInput.addEventListener('change', onRgbFieldChange);
+
+  syncColourUI();
 
   // ==================== DISPLAY & VIEW ====================
   const display = D.createDisplay(viewCanvas, {
@@ -779,7 +1033,7 @@
     if (view.flipH) parts.push('flipped H');
     if (view.flipV) parts.push('flipped V');
     const active = doc.getActiveLayer();
-    parts.push(`${cfg.label} ${Math.round(cfg.size)}px (${isErasing ? 'Erasing' : 'Painting'})`);
+    parts.push(`${cfg.label} ${Math.round(cfg.size)}px · ${colourState.getFgHex()} (${isErasing ? 'Erasing' : 'Painting'})`);
     parts.push('Layer "' + (active ? active.name : 'none') + '"');
     parts.push('document ' + doc.width + ' × ' + doc.height);
     statusBar.textContent = parts.join(' · ');
@@ -832,7 +1086,11 @@
       const willErase = isPenEraserEnd || strokeCfg.id === 'eraser' || eraseMode;
       const perm = history.checkEditPermission(willErase ? 'erase' : 'paint');
       if (!perm.ok) { showNotice(perm.reason, perm.layerId); return false; }
-      const pt = engine.begin(s, strokeCfg, { color: brushColor, erase: willErase });
+      if (!willErase) {
+        colourState.recordStrokeColor();
+        renderRecentColours();
+      }
+      const pt = engine.begin(s, strokeCfg, { color: colourState.getFgUnit(), erase: willErase });
       lastLiveRawP = pt.smoothedPressure; lastLiveCurvedP = pt.curvedPressure;
     } else if (isUp) {
       const res = engine.end(s, () => history.commitActiveStroke());
@@ -847,12 +1105,26 @@
     return true;
   }
 
+  function pickColourAtClient(clientX, clientY) {
+    const vPt = display.clientToDoc(clientX, clientY);
+    const dPt = view.viewToDoc(vPt.x, vPt.y);
+    const px = doc.sampleCompositePixel(Math.floor(dPt.x), Math.floor(dPt.y), true);
+    colourState.setFgRgb(px[0], px[1], px[2]);
+    syncColourUI();
+  }
+
   function onPointerDown(ev) {
     if (ev.pointerType === 'touch') return;
     if (activePointerId !== null && ev.pointerId !== activePointerId) return;
     if (!U.isInContact(ev)) return;
     try { viewCanvas.setPointerCapture(ev.pointerId); } catch (_) {}
     const vPt = display.clientToDoc(ev.clientX, ev.clientY);
+    if (ev.altKey) {
+      ev.preventDefault();
+      activePointerId = ev.pointerId; activeMode = 'eyedropper';
+      pickColourAtClient(ev.clientX, ev.clientY);
+      return;
+    }
     if (spaceDown || ev.button === 1) {
       activePointerId = ev.pointerId; activeMode = 'pan';
       lastPanViewX = vPt.x; lastPanViewY = vPt.y;
@@ -869,6 +1141,11 @@
     if (ev.pointerType === 'touch') return;
     if (activePointerId !== null && ev.pointerId !== activePointerId) return;
     const list = U.getCoalescedOrSelf(ev);
+    if (activeMode === 'eyedropper') {
+      if (U.isInContact(ev)) pickColourAtClient(ev.clientX, ev.clientY);
+      else { activeMode = null; activePointerId = null; }
+      return;
+    }
     if (activeMode === 'pan') {
       const vPt = display.clientToDoc(ev.clientX, ev.clientY);
       view.panBy(vPt.x - lastPanViewX, vPt.y - lastPanViewY);
@@ -884,7 +1161,10 @@
         else { handlePaintSample(s, false, true); activeMode = null; activePointerId = null; }
       } else if (contact) {
         if (suppressPaintUntilUp) return;
-        if (spaceDown) {
+        if (s.altKey) {
+          activePointerId = s.pointerId; activeMode = 'eyedropper';
+          pickColourAtClient(s.clientX, s.clientY);
+        } else if (spaceDown) {
           activePointerId = s.pointerId; activeMode = 'pan';
           const vp = display.clientToDoc(s.clientX, s.clientY);
           lastPanViewX = vp.x; lastPanViewY = vp.y;
@@ -976,6 +1256,7 @@
     }
     if (ev.key === 'Tab') { if (isTextFocused()) return; ev.preventDefault(); toggleCanvasOnly(); return; }
     if (isTextFocused()) return;
+    if (ev.key === 'Alt') { ev.preventDefault(); return; }
     if (ev.code === 'Space') { ev.preventDefault(); spaceDown = true; viewCanvas.classList.add('panning'); return; }
     if (ev.ctrlKey || ev.metaKey) {
       const k = ev.key.toLowerCase();
@@ -991,8 +1272,16 @@
     else if (ev.key === '6') rotCwBtn.click();
     else if (ev.key === '5') { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); }
     else if (ev.key === 'm' || ev.key === 'M') flipHBtn.click();
+    else if (ev.key === 'x' || ev.key === 'X') swapColours();
     else if (ev.key === '[') { activeBrushConfig().size = Math.max(1, activeBrushConfig().size - 2); syncBrushControls(); }
     else if (ev.key === ']') { activeBrushConfig().size = Math.min(200, activeBrushConfig().size + 2); syncBrushControls(); }
+  });
+
+  window.addEventListener('beforeunload', ev => {
+    if (history && history.hasUnsavedChanges) {
+      ev.preventDefault();
+      ev.returnValue = '';
+    }
   });
 
   window.addEventListener('keyup', ev => {
@@ -1049,21 +1338,23 @@
   };
 
   global.__stage2App = {
-    display, view, engine, brushConfigs, viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256,
+    display, view, engine, brushConfigs, colourState, viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256,
     curveCanvas, previewCanvas, bsBackdrop, canvasNotice,
+    svCanvas, hueCanvas, hexInput, swapColourBtn, recentColoursEl,
     getDoc: () => doc,
     getHistory: () => history,
     getBrushId: () => currentBrushId,
+    getEraseMode: () => eraseMode,
     activeBrushConfig,
     replaceDocument, renderViewFull, renderViewDirtyDocRect, flushDirtyDocument,
     updateViewControls, renderLayersPanel, updateThumbnail, toggleCanvasOnly,
-    exportPngBlob, doUndo, doRedo, openBrushSettings, closeBrushSettings, syncBrushControls,
+    exportPngBlob, doUndo, doRedo, openBrushSettings, closeBrushSettings, syncBrushControls, syncColourUI,
     setThumbnailsEnabled: v => { thumbnailsEnabled = Boolean(v); },
     getThumbCanvas: id => thumbCache.get(id) || null,
     setBrush: id => { currentBrushId = id; syncBrushControls(); },
     setEraseMode: v => { eraseMode = Boolean(v); paintModeRadios.forEach(r => r.checked = (r.value === (eraseMode ? 'erase' : 'paint'))); updateViewControls(); },
     setBrushSize: sz => { activeBrushConfig().size = sz; syncBrushControls(); },
-    setBrushColor: c => { brushColor = { r: c.r, g: c.g, b: c.b }; }
+    setBrushColor: c => { colourState.setFgRgb(Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)); syncColourUI(); }
   };
   global.__penAppReady = true;
 })(window);

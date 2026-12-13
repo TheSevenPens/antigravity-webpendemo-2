@@ -15,6 +15,7 @@
       --text: #eef2f7;
       --muted: #9aa6b8;
       --accent: #4c8dff;
+      --warn: #f59e0b;
       --danger: #ef5350;
     }
     * { box-sizing: border-box; }
@@ -35,17 +36,11 @@
       width: 100%;
       height: 100%;
     }
-    .app-shell.canvas-only {
-      grid-template-rows: 0px 1fr 0px;
-    }
+    .app-shell.canvas-only { grid-template-rows: 0px 1fr 0px; }
     .app-shell.canvas-only .top-bar,
     .app-shell.canvas-only .sidebar,
-    .app-shell.canvas-only .status-bar {
-      display: none;
-    }
-    .app-shell.canvas-only .workspace {
-      grid-template-columns: 1fr;
-    }
+    .app-shell.canvas-only .status-bar { display: none; }
+    .app-shell.canvas-only .workspace { grid-template-columns: 1fr; }
     .top-bar {
       display: flex;
       align-items: center;
@@ -55,14 +50,10 @@
       background: var(--panel);
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
-      overflow: hidden;
+      position: relative;
+      z-index: 20;
     }
-    .tb-sep {
-      width: 1px;
-      height: 22px;
-      background: var(--border);
-      margin: 0 4px;
-    }
+    .tb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
     .top-bar button, .top-bar select, .top-bar input {
       font: inherit;
       font-size: 12px;
@@ -75,20 +66,37 @@
     }
     .top-bar button { cursor: pointer; }
     .top-bar button:hover:not(:disabled) { background: #3a4352; }
-    .top-bar button.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
+    .top-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .top-bar button:disabled { opacity: 0.45; cursor: default; }
-    #angle-input {
-      width: 56px;
-      text-align: center;
-      font-family: ui-monospace, Consolas, monospace;
+    #angle-input { width: 56px; text-align: center; font-family: ui-monospace, Consolas, monospace; }
+    .dropdown-wrap { position: relative; display: inline-block; }
+    .dropdown-menu {
+      position: absolute;
+      top: 32px;
+      left: 0;
+      min-width: 220px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      display: none;
+      z-index: 40;
+    }
+    .dropdown-menu.open { display: flex; flex-direction: column; gap: 4px; }
+    .dropdown-menu button { width: 100%; text-align: left; }
+    .dropdown-note {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: normal;
+      line-height: 1.35;
+      padding: 4px 4px 2px;
+      border-top: 1px solid var(--border);
+      margin-top: 2px;
     }
     .workspace {
       display: grid;
-      grid-template-columns: 1fr 272px;
+      grid-template-columns: 1fr 286px;
       min-height: 0;
       min-width: 0;
       position: relative;
@@ -100,13 +108,7 @@
       user-select: none;
       -webkit-user-select: none;
     }
-    #view-canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-      touch-action: none;
-      cursor: crosshair;
-    }
+    #view-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
     #view-canvas.panning { cursor: grab; }
     #overlay-canvas {
       position: absolute;
@@ -129,6 +131,22 @@
       pointer-events: none;
       display: none;
     }
+    #canvas-notice {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 14px;
+      border-radius: 6px;
+      background: rgba(20, 24, 30, 0.92);
+      border: 1px solid var(--warn);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+      display: none;
+      z-index: 15;
+    }
     .sidebar {
       display: flex;
       flex-direction: column;
@@ -137,22 +155,42 @@
       min-height: 0;
       overflow-y: auto;
       scrollbar-gutter: stable;
-      padding: 10px 12px;
-      gap: 12px;
+      padding: 10px 11px;
+      gap: 10px;
     }
     .panel-section {
       border-bottom: 1px solid var(--border);
       padding-bottom: 10px;
     }
-    .panel-section:last-child { border-bottom: none; padding-bottom: 0; }
+    .panel-section:last-child { border-bottom: none; padding-bottom: 0; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 7px;
+      gap: 4px;
+    }
     .panel-title {
-      margin: 0 0 8px;
+      margin: 0;
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
     }
+    .icon-actions { display: flex; gap: 3px; }
+    .icon-actions button {
+      font: inherit;
+      font-size: 11px;
+      padding: 2px 6px;
+      height: 24px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .icon-actions button:hover:not(:disabled) { background: #3a4352; }
     .brush-tabs {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -169,15 +207,110 @@
       border-radius: 4px;
       cursor: pointer;
     }
-    .brush-tabs button.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    .placeholder-note {
-      color: var(--muted);
+    .brush-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .mode-row {
+      display: flex;
+      gap: 12px;
       font-size: 12px;
-      line-height: 1.4;
+      margin-bottom: 6px;
+    }
+    .mode-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .placeholder-note { color: var(--muted); font-size: 11px; line-height: 1.35; margin: 4px 0 0; }
+    .layers-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-height: 140px;
+      max-height: 360px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .layer-row {
+      display: grid;
+      grid-template-columns: 16px 22px 22px 22px 42px 1fr 34px;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 5px;
+      background: var(--panel-2);
+      border: 1px solid transparent;
+      border-radius: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .layer-row.selected { border-color: var(--accent); background: #313d52; }
+    .layer-row.flash-warn { outline: 2px solid var(--warn); }
+    .layer-row.drop-above { border-top: 2px solid var(--accent); }
+    .layer-row.drop-below { border-bottom: 2px solid var(--accent); }
+    .layer-grip {
+      cursor: grab;
+      color: var(--muted);
+      text-align: center;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .layer-toggle {
+      padding: 0;
+      width: 20px;
+      height: 20px;
+      font-size: 11px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .layer-toggle.on { color: var(--text); background: rgba(76, 141, 255, 0.2); border-color: rgba(76, 141, 255, 0.45); }
+    .layer-toggle.off-dim { opacity: 0.4; }
+    .layer-thumb {
+      width: 40px;
+      height: 30px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: #fff;
+      display: block;
+    }
+    .layer-name {
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 0 2px;
+    }
+    .layer-name-input {
+      width: 100%;
+      font: inherit;
+      font-size: 12px;
+      padding: 1px 4px;
+      background: #181c22;
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 3px;
+    }
+    .layer-op-text {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: right;
+      font-family: ui-monospace, Consolas, monospace;
+    }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 56px 1fr 48px;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .slider-row input[type="number"] {
+      width: 48px;
+      font: inherit;
+      font-size: 11px;
+      text-align: right;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 4px;
     }
     .status-bar {
       display: flex;
@@ -195,7 +328,7 @@
       position: fixed;
       right: 12px;
       bottom: 32px;
-      max-width: 520px;
+      max-width: 540px;
       max-height: 70vh;
       overflow: auto;
       background: rgba(15, 20, 28, 0.95);
@@ -213,11 +346,19 @@
 <body>
   <div id="app-shell" class="app-shell">
     <header class="top-bar">
-      <button id="undo-btn" type="button" disabled title="Undo (Ctrl+Z) — Step 6">Undo</button>
-      <button id="redo-btn" type="button" disabled title="Redo (Ctrl+Shift+Z) — Step 6">Redo</button>
+      <button id="undo-btn" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button id="redo-btn" type="button" disabled title="Redo (Ctrl+Shift+Z / Ctrl+Y)">Redo</button>
       <span class="tb-sep"></span>
-      <button id="import-btn" type="button" disabled title="Import image as layer — Step 6">Import</button>
-      <button id="export-btn" type="button" disabled title="Export PNG — Step 6">Export ▾</button>
+      <button id="import-btn" type="button" title="Import PNG or JPEG as a new layer">Import</button>
+      <input id="import-file" type="file" accept="image/png,image/jpeg" hidden>
+      <div class="dropdown-wrap">
+        <button id="export-btn" type="button" title="Export full document as PNG">Export ▾</button>
+        <div id="export-menu" class="dropdown-menu">
+          <button id="export-paper-btn" type="button">PNG on paper (opaque)</button>
+          <button id="export-transparent-btn" type="button">PNG with transparency</button>
+          <div class="dropdown-note">A PNG flattens the picture and cannot bring back layers or undo history.</div>
+        </div>
+      </div>
       <span class="tb-sep"></span>
       <button id="fit-btn" type="button" title="Fit document (Ctrl+0)">Fit</button>
       <button id="actual-btn" type="button" title="100% actual device pixels (Ctrl+1)">100%</button>
@@ -248,23 +389,41 @@
         <canvas id="view-canvas" data-testid="view-canvas"></canvas>
         <canvas id="overlay-canvas" data-testid="overlay-canvas"></canvas>
         <div id="mirror-badge" data-testid="mirror-badge"></div>
+        <div id="canvas-notice" data-testid="canvas-notice" role="status" aria-live="polite"></div>
       </main>
 
       <aside id="sidebar" class="sidebar">
         <section class="panel-section">
-          <h2 class="panel-title">Brush</h2>
+          <div class="panel-header"><h2 class="panel-title">Brush</h2></div>
           <div class="brush-tabs">
             <button type="button" class="active" data-brush="round">Round</button>
             <button type="button" data-brush="airbrush" disabled>Air</button>
             <button type="button" data-brush="pencil">Pencil</button>
-            <button type="button" data-brush="eraser" disabled>Eraser</button>
+            <button type="button" data-brush="eraser">Eraser</button>
           </div>
-          <p class="placeholder-note">Step 5: View active (pan, zoom, Fit, 100%, rotate, flip H/V, Tab canvas-only). Full layers, pressure curve, and brushes arrive in Steps 6–8.</p>
+          <div id="paint-mode-row" class="mode-row">
+            <label><input type="radio" name="paint-mode" value="paint" checked> Painting</label>
+            <label><input type="radio" name="paint-mode" value="erase"> Erasing</label>
+          </div>
+          <p class="placeholder-note">Step 6: Layers, Undo/Redo, Import &amp; PNG Exports active. Pressure curve &amp; full brushes arrive in Steps 7–8.</p>
         </section>
 
         <section class="panel-section">
-          <h2 class="panel-title">Layers</h2>
-          <p class="placeholder-note">3 layers initialized (Layer 2 active). Full Layers panel &amp; Undo arrive in Step 6.</p>
+          <div class="panel-header">
+            <h2 class="panel-title">Layers</h2>
+            <div class="icon-actions">
+              <button id="layer-add-btn" type="button" title="New layer above current" aria-label="New layer">+</button>
+              <button id="layer-dup-btn" type="button" title="Duplicate current layer" aria-label="Duplicate layer">⧉</button>
+              <button id="layer-clear-btn" type="button" title="Clear current layer" aria-label="Clear layer">Clear</button>
+              <button id="layer-del-btn" type="button" title="Delete current layer" aria-label="Delete layer">🗑</button>
+            </div>
+          </div>
+          <div id="layers-list" class="layers-list" role="listbox" aria-label="Layers"></div>
+          <div class="slider-row">
+            <label for="layer-opacity-slider">Opacity</label>
+            <input id="layer-opacity-slider" type="range" min="0" max="100" step="1" value="100">
+            <input id="layer-opacity-num" type="number" min="0" max="100" step="1" value="100" aria-label="Layer opacity percent">
+          </div>
         </section>
       </aside>
     </div>
@@ -278,6 +437,7 @@
   <script src="../shared/display/display.js"></script>
   <script src="../shared/view/view.js"></script>
   <script src="../shared/surface/document.js"></script>
+  <script src="../shared/surface/history.js"></script>
   <script src="app.js"></script>
   <script src="selftest.js"></script>
 </body>

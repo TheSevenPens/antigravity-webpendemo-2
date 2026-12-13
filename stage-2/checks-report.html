@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Stage 2 — Checks &amp; Evaluation Checklist Report</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --border: #d8dee6;
+      --text: #1c2430;
+      --muted: #556170;
+      --ok-bg: #e7f6ec;
+      --ok-fg: #146c36;
+      --warn-bg: #fff5df;
+      --warn-fg: #8a5600;
+      --accent: #1d5fd6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 48px; }
+    h1 { margin: 0 0 6px; font-size: 1.65rem; }
+    .sub { margin: 0 0 20px; color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
+    h2 { margin: 0 0 10px; font-size: 1.15rem; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; }
+    .ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .warn { background: var(--warn-bg); color: var(--warn-fg); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #f1f4f8; font-weight: 600; }
+    code { font-family: ui-monospace, Consolas, monospace; font-size: 0.86em; background: #eff3f8; padding: 1px 4px; border-radius: 3px; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Stage 2: Painter — Checks &amp; Evaluation Checklist Report</h1>
+    <p class="sub">
+      <a href="../index.html">← Launcher</a> ·
+      <a href="index.html">Open Stage 2 App</a> ·
+      <a href="index.html?selftest">Run Live Self-Test</a> ·
+      <a href="perf-log.md">Performance Log</a>
+    </p>
+
+    <section class="card">
+      <h2>Summary &amp; Status</h2>
+      <p>
+        <strong>App purpose (Step 1):</strong> A browser painting app for drawing-tablet sketching and inking with view transforms, multiple layers with tile-based undo, per-brush pressure curves and smoothing, four brushes, custom HSV colour picker, image import, and PNG export.
+        <strong>Applied checklist tags:</strong> <code>All</code>, <code>Draw</code>, <code>Paint</code>.
+      </p>
+      <p>
+        <span class="badge ok">Automated Checks: 52/52 × 6 display scales PASS</span>
+        <span class="badge ok">V9 Real-Screen 100% Screenshots: 0 mismatches × 6 scales PASS</span>
+        <span class="badge ok">Trusted CDP Input (V7): PASS × 6 scales</span>
+        <span class="badge ok">Long-Session Undo (4000×3000, 512 MB &amp; 69 MB): PASS</span>
+        <span class="badge ok">GPU Perf (RTX 3060, 2.25×): 0/108 dropped frames</span>
+        <span class="badge ok">Stage 1 Regression: 53/53 + D4 + CDP 6/6 PASS</span>
+        <span class="badge warn">Real-Pen Test (RP1–RP10, Sketch-to-Ink, Eraser End): PENDING (deferred to Seven)</span>
+      </p>
+      <p><strong>Important:</strong> Stage 2 is <em>not</em> claimed done until a human completes the real-pen test (RP1–RP10, sketch-to-ink workflow, and pen eraser end) with physical tablet hardware.</p>
+    </section>
+
+    <section class="card">
+      <h2>Automated Checks by Input Source (Chrome 159.0.8154.59)</h2>
+      <table>
+        <thead>
+          <tr><th>Input / Test Method</th><th>Scope</th><th>Result</th><th>Evidence</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Startup &amp; Serving (E1–E4)</td><td><code>index.html</code>, <code>stage-1/index.html</code>, <code>stage-2/index.html</code></td><td><span class="badge ok">PASS</span></td><td>Disk (<code>file://</code>), <code>PenHarness-DevServer/1.0</code> (live-reload injection before <code>&lt;/body&gt;</code>), <code>PenHarness-StaticPages/1.0</code> (<code>/antigravity-webpendemo-2/</code>): 0 console/page/network errors.</td></tr>
+          <tr><td>Script-made DOM &amp; Unit Checks</td><td>52 checks at scales <code>1, 1.25, 1.5, 2, 2.25, 3</code></td><td><span class="badge ok">PASS</span></td><td><code>V1–V8, V10–V13, L1–L7, LM-Refuse, LM-AlphaLock, LM-ImportExport, PF6, PF7, Q1–Q6, T1–T6, S2-Preview, S2-Hardness, K1–K9, CF1–CF5</code>: 52/52 at every scale.</td></tr>
+          <tr><td>Real-Screen Device-Pixel Screenshot (V9)</td><td>300×200 random patch at 100% across all 6 scales</td><td><span class="badge ok">PASS</span></td><td><code>60,000 / 60,000</code> device pixels exact match, <code>0</code> mismatches at every scale.</td></tr>
+          <tr><td>Trusted CDP Input (<code>Input.dispatchMouseEvent</code>, <code>pointerType: pen</code>)</td><td><code>CDP-Stage2-V7</code> (250% zoomed, 33° rotated, H-flipped) across all 6 scales</td><td><span class="badge ok">PASS</span></td><td><code>midAlpha=255</code>, <code>farAlpha=0</code> at all 6 scales; 0 exceptions.</td></tr>
+          <tr><td>Recorded Stroke Corpus Replay</td><td>Stroke Corpus v8 <code>smooth-pressure-change</code> in Brush Settings preview &amp; 204-edit <code>4000×3000</code> Long-Session Undo</td><td><span class="badge ok">PASS</span></td><td>Default 512 MB: <code>peak=124.81 MB</code>, <code>kept=204</code>, <code>dropped=0</code>; Tight 69 MB: <code>peak=68.98 MB</code>, <code>kept=113</code>, <code>dropped=91</code>; both undo-50 &amp; redo-50 bit-for-bit exact across 144 MB.</td></tr>
+          <tr><td>Visible-Chrome GPU Benchmark (RTX 3060)</td><td><code>4000×3000</code>, <code>2.25×</code> scale, Fit &amp; 200%, 4 brushes, Thumbs OFF, +3000×2200 import</td><td><span class="badge ok">PASS</span></td><td><code>0/108</code> dropped frames in all 12 scenarios; Fit work p99 <code>3.2–8.8 ms</code>, 200% work p99 <code>0.8–2.5 ms</code>. See <a href="perf-log.md">perf-log.md</a>.</td></tr>
+          <tr><td>Fault-Injection Verification (M24)</td><td>18 Stage 2 faults (V1, V4, V6, V8, V12, V13, L2, L7, LM-AlphaLock, Q4, Q6, T6, T1, T2, T3, T5, K2, K6)</td><td><span class="badge ok">PASS</span></td><td>18/18 injected faults failed their guarded check as expected.</td></tr>
+          <tr><td>Stage 1 Regression</td><td><code>stage-1/index.html</code> across all 6 scales</td><td><span class="badge ok">PASS</span></td><td><code>53/53</code> in-page + <code>D4</code> (0 non-BW, 0 same-neighbor) + <code>CDP-Stage1</code> (6/6) PASS.</td></tr>
+          <tr><td>Real Physical Pen (RP1–RP10, Sketch-to-Ink, Eraser End)</td><td>Physical tablet hardware</td><td><span class="badge warn">PENDING</span></td><td>Cannot be automated; deferred to Seven.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Evaluation Checklist (M0–M36)</h2>
+      <table>
+        <thead>
+          <tr><th>#</th><th>Check / Mistake Guarded</th><th>Status</th><th>Evidence</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>M0</td><td>Confirmed pen data arrives (Layer 0)</td><td><span class="badge warn">Automated PASS / Real pen pending</span></td><td><code>stage-1/index.html</code> Layer 0 readouts verified via script + CDP; physical pen confirmation pending.</td></tr>
+          <tr><td>M1</td><td>Canvas backing store sized via <code>device-pixel-content-box</code></td><td><span class="badge ok">PASS</span></td><td><code>shared/display/display.js</code> + <code>stage-2/app.js</code> (view, curve, SV, hue canvases); verified by <code>D1, D4, V9, T6, K4</code> across 6 scales.</td></tr>
+          <tr><td>M2</td><td>Pointer mapping uses live <code>getBoundingClientRect()</code> &amp; <code>width/rect.width</code></td><td><span class="badge ok">PASS</span></td><td><code>shared/display/display.js</code> <code>clientToDoc</code>; verified by <code>D3, V7, CDP-Stage2-V7</code>.</td></tr>
+          <tr><td>M3</td><td>No rounding of pointer coordinates before rasterization</td><td><span class="badge ok">PASS</span></td><td>Floating-point view &amp; doc coords kept end-to-end (<code>shared/view/view.js</code>, <code>shared/pressure/pipeline.js</code>, <code>shared/surface/document.js</code>).</td></tr>
+          <tr><td>M4</td><td>Fractional coordinates described honestly as display scaling</td><td><span class="badge ok">PASS</span></td><td><code>stage-1/</code> labels &amp; <code>README.md</code>; no claims of sub-pixel digitizer resolution.</td></tr>
+          <tr><td>M5</td><td>Reads all <code>getCoalescedEvents()</code> with fallback</td><td><span class="badge ok">PASS</span></td><td><code>shared/input/pointer-utils.js</code> <code>getCoalescedOrSelf</code> used in <code>stage-2/app.js</code> <code>onPointerMove</code>; verified by <code>I9-Coalesced</code>.</td></tr>
+          <tr><td>M6</td><td>Explicit pointer-type filter (touch ignored); no hover lock</td><td><span class="badge ok">PASS</span></td><td><code>stage-2/app.js</code> ignores <code>pointerType === 'touch'</code>; ownership bound only during active contact; verified by <code>I4, I5, I12</code>.</td></tr>
+          <tr><td>M7</td><td>Contact decided per sample via tip/eraser bit or pen pressure &gt; 0</td><td><span class="badge ok">PASS</span></td><td><code>shared/input/pointer-utils.js</code> <code>isInContact</code> used in <code>onPointerDown</code>/<code>onPointerMove</code>; verified by <code>I8</code>.</td></tr>
+          <tr><td>M8</td><td>Never paints to zero-pressure release position; smoothing catches up to last contact</td><td><span class="badge ok">PASS</span></td><td><code>shared/brush/painter-brush.js</code> <code>end()</code> + <code>shared/pressure/pipeline.js</code> <code>finishCatchUp()</code>; verified by <code>I9, Q4</code>.</td></tr>
+          <tr><td>M9</td><td>Cancel &amp; lostpointercapture add no position</td><td><span class="badge ok">PASS</span></td><td>Separate <code>onPointerCancel</code> / <code>lostpointercapture</code> handlers call <code>engine.cancel()</code>; verified by <code>I6, I7</code>.</td></tr>
+          <tr><td>M10</td><td>Both <code>pointercancel</code> and <code>lostpointercapture</code> release ownership</td><td><span class="badge ok">PASS</span></td><td><code>stage-2/app.js</code> resets <code>activeMode = null; activePointerId = null;</code> on both.</td></tr>
+          <tr><td>M11</td><td>Clear abandons active stroke cleanly</td><td><span class="badge ok">PASS</span></td><td><code>stage-1/</code> verified by <code>I10</code>; <code>stage-2/</code> cancels stroke on clear/cancel.</td></tr>
+          <tr><td>M12</td><td>Brush cursor overlay cleared on <code>pointerleave</code></td><td><span class="badge ok">PASS</span></td><td><code>stage-2/app.js</code> <code>pointerleave</code> calls <code>clearOverlay()</code>; verified by <code>I11</code>.</td></tr>
+          <tr><td>M13</td><td>Context menu suppressed on canvas</td><td><span class="badge ok">PASS</span></td><td><code>viewCanvas.addEventListener('contextmenu', e =&gt; e.preventDefault())</code> in <code>stage-2/app.js</code>.</td></tr>
+          <tr><td>M14</td><td><code>touch-action: none</code> on interactive canvases</td><td><span class="badge ok">PASS</span></td><td>Set in CSS on <code>#view-canvas</code>, <code>#curve-canvas</code>, <code>#sv-canvas</code>, <code>#hue-canvas</code>; verified by <code>I3</code>.</td></tr>
+          <tr><td>M15</td><td>Sample rate labelled honestly as received positions/sec</td><td><span class="badge ok">PASS</span></td><td><code>stage-1/index.html</code> readout notes browser &amp; main-thread effects.</td></tr>
+          <tr><td>M16</td><td>Windows Chromium &lt;157 <code>twist</code> bug noted/checked</td><td><span class="badge ok">PASS</span></td><td>Tested on Chrome <code>159.0.8154.59</code> (&ge;157); Stage 1 notes browser version &amp; no-rotation notice.</td></tr>
+          <tr><td>M16b</td><td>Explicit pen eraser-end policy (<code>buttons &amp; 32</code>)</td><td><span class="badge ok">PASS</span></td><td>Stage 2 temporarily uses Eraser brush during eraser-end contact without changing selected brush/mode; verified by <code>T5</code>.</td></tr>
+          <tr><td>M16c</td><td>Barrel button during stroke does not break stroke</td><td><span class="badge ok">PASS</span></td><td><code>isInContact</code> checks bitmask <code>(buttons &amp; 1) || (buttons &amp; 32)</code>, never <code>buttons === 1</code>.</td></tr>
+          <tr><td>M17</td><td>Brush opacity applied once via stroke mask; flow separated for Airbrush</td><td><span class="badge ok">PASS</span></td><td><code>shared/surface/document.js</code> <code>max</code> vs <code>flow</code> stroke mask; verified by <code>B8, B9, CF3</code> (20% self-cross stays 20%, 2nd stroke gives 36%).</td></tr>
+          <tr><td>M18</td><td>Distance-based dab spacing with carry</td><td><span class="badge ok">PASS</span></td><td><code>shared/brush/painter-brush.js</code> <code>_walkTo</code> carries leftover distance; verified by <code>B1, B7</code>.</td></tr>
+          <tr><td>M19</td><td>Time not used unintentionally (Airbrush clock only)</td><td><span class="badge ok">PASS</span></td><td>Round/Pencil/Eraser ignore timestamps; Airbrush uses explicit clock; verified by <code>B4, B10, T1</code>.</td></tr>
+          <tr><td>M20</td><td>Unified engine &amp; pipeline between live strokes and Brush Settings preview</td><td><span class="badge ok">PASS</span></td><td><code>PainterBrushEngine</code> drives both main <code>PainterDocument</code> and preview canvas; verified by <code>S2-Preview</code>.</td></tr>
+          <tr><td>M21</td><td>Recordings preserve full floating-point values without rounding</td><td><span class="badge ok">PASS</span></td><td><code>shared/replay/recording.js</code>; verified by <code>R1, R2, R2-SC</code>.</td></tr>
+          <tr><td>M22</td><td>Fixed-size document design stated explicitly (Stage 2) / auto-grow (Stage 1)</td><td><span class="badge ok">PASS</span></td><td>Stage 1 auto-grows (<code>D5</code>); Stage 2 uses fixed <code>4000×3000</code> document with pan/zoom view.</td></tr>
+          <tr><td>M23</td><td>Real display scales via <code>--force-device-scale-factor</code></td><td><span class="badge ok">PASS</span></td><td><code>test/CdpClient.cs</code> launches Chrome with real <code>--force-device-scale-factor</code> (never emulated DPR).</td></tr>
+          <tr><td>M24</td><td>Fault-injection confirms important checks can fail</td><td><span class="badge ok">PASS</span></td><td>21/21 Stage 1 faults + 18/18 Stage 2 faults verified to FAIL when injected.</td></tr>
+          <tr><td>M25</td><td>No <code>willReadFrequently: true</code> on any displayed canvas</td><td><span class="badge ok">PASS</span></td><td>Verified live via <code>ctx.getContextAttributes().willReadFrequently === false</code> in <code>PF3</code> &amp; <code>perf-stage2</code>.</td></tr>
+          <tr><td>M26</td><td>Speed budget checked incrementally in visible Chrome with GPU</td><td><span class="badge ok">PASS</span></td><td>Logged at Steps 2, 3, 4, 5, 9 on RTX 3060 at <code>2.25×</code>; 0 dropped frames across all 12 Stage 2 scenarios.</td></tr>
+          <tr><td>M27</td><td>Touched-tile commit &amp; undo (no whole-bbox commit or full repaint)</td><td><span class="badge ok">PASS</span></td><td><code>shared/surface/document.js</code> &amp; <code>history.js</code> track <code>64×64</code> dirty tiles; <code>PF6</code> diagonal commit+undo <code>2.10 ms</code>, GPU penUp <code>0.8–18.2 ms</code>.</td></tr>
+          <tr><td>M28</td><td>No per-frame layout thrashing</td><td><span class="badge ok">PASS</span></td><td>All canvases sized via <code>ResizeObserver</code>; layout reads happen strictly before DOM/canvas writes.</td></tr>
+          <tr><td>M29</td><td>Single <code>ViewTransform</code> object drives drawing and exact-inverse pointer mapping</td><td><span class="badge ok">PASS</span></td><td><code>shared/view/view.js</code>; verified by <code>V1, V2, V3, V7, CDP-Stage2-V7</code> (max err <code>4.55e-13 px</code>).</td></tr>
+          <tr><td>M30</td><td>100% defined as 1 doc px = 1 device px with exact snapped pan &amp; smoothing off</td><td><span class="badge ok">PASS</span></td><td><code>shared/view/view.js</code> <code>snapPanIfExact()</code> + <code>shouldSmooth()</code>; verified by <code>V4, V9</code> (0 mismatches / 60,000 px × 6 scales).</td></tr>
+          <tr><td>M31</td><td>Tilt azimuth transformed through view rotation and flip</td><td><span class="badge ok">PASS</span></td><td><code>shared/view/view.js</code> <code>viewAzimuthToDoc()</code>; verified by <code>V6, V8, V12</code>.</td></tr>
+          <tr><td>M32</td><td>Real alpha-removing eraser revealing lower layers</td><td><span class="badge ok">PASS</span></td><td><code>shared/surface/document.js</code> erases premultiplied alpha directly; verified by <code>L2, CF2, CF5</code>.</td></tr>
+          <tr><td>M33</td><td>Live stroke composited through its layer's opacity &amp; stack order</td><td><span class="badge ok">PASS</span></td><td><code>shared/surface/document.js</code> <code>composeToImageData</code>; verified by <code>L3</code> (max commit diff <code>1/255</code>).</td></tr>
+          <tr><td>M34</td><td>Tile-based undo (<code>64×64</code>) with swap-in-place &amp; memory budget</td><td><span class="badge ok">PASS</span></td><td><code>shared/surface/history.js</code>; verified by <code>L5</code> (32 KB for 60 px stroke on 2048×2048), <code>L7</code>, and 204-edit <code>4000×3000</code> Long-Session Undo.</td></tr>
+          <tr><td>M35</td><td>Smoothing catch-up reaches last contact point on pen-up</td><td><span class="badge ok">PASS</span></td><td><code>shared/pressure/pipeline.js</code> <code>finishCatchUp()</code>; verified by <code>Q4</code> (with 0.85 smoothing).</td></tr>
+          <tr><td>M36</td><td>Airbrush sprays on a clock while pen holds still (10-dab stall clamp)</td><td><span class="badge ok">PASS</span></td><td><code>shared/brush/painter-brush.js</code> <code>advanceAirbrushClock()</code> + <code>rafTick</code>; verified by <code>T1</code>.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Real-Pen Acceptance Test (Deferred to Seven)</h2>
+      <p>Please run Part 2 steps <strong>RP1–RP10</strong> (<a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/painter/4-brushes-and-tools.md#real-pen-test-required">guide</a>), the <strong>sketch-to-ink workflow</strong>, and the <strong>pen eraser end</strong> on physical tablet hardware before tagging <code>stage-2-done</code>:</p>
+      <ul>
+        <li><strong>RP1:</strong> Draw at 100%, wheel-zoom over a line — cursor anchor stays put, 200%/400% are crisp squares.</li>
+        <li><strong>RP2:</strong> Rotate ~30° and flip, then draw — line lands exactly under pen tip.</li>
+        <li><strong>RP3:</strong> Pencil tilted right, draw; rotate view 90°, lean right, draw — both marks stretch identically relative to pen.</li>
+        <li><strong>RP4:</strong> High position smoothing, quick strokes — steadier, lag behind, still end at lift point.</li>
+        <li><strong>RP5:</strong> Dead zone ~10%, touch very lightly — no ink until pressed past threshold.</li>
+        <li><strong>RP6:</strong> Hold Airbrush still for 2 seconds — paint continues building up.</li>
+        <li><strong>RP7:</strong> Paint on two layers, erase top layer with pen's eraser end — lower layer shows through, selected brush unchanged.</li>
+        <li><strong>RP8:</strong> Draw 10 strokes, undo all 10, redo all 10.</li>
+        <li><strong>RP9:</strong> Long fast strokes on 4000×3000 at high display scale, zoomed out and zoomed in — no lag or pen-up pause.</li>
+        <li><strong>RP10:</strong> Export PNG on paper and PNG with transparency and open them — full 4000×3000 document.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

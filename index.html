@@ -171,19 +171,36 @@
       <div class="stage-header">
         <h2>Stage 2: Painter</h2>
         <div class="badges">
-          <span class="badge pending">Status: not started</span>
-          <span class="badge pending">Real-pen test: pending</span>
+          <span class="badge ok">Automated checks: 52/52 + V9 + CDP + LongUndo PASS</span>
+          <span class="badge warn">Real-pen test: pending</span>
         </div>
       </div>
-      <p>Core painting app built on Stage 1's kernel: view transforms, layers with undo/import/export, pressure curve editor and smoothing, Round/Airbrush/Pencil/Eraser brushes, and colour picker.</p>
+      <p>Core painting app built on Stage 1's kernel: view transforms (zoom, rotate, flip, exact 100%), layers with tile-based undo, image import and both PNG exports, per-brush pressure curve editor and smoothing, Round/Airbrush/Pencil/Eraser brushes, and custom HSV colour picker with eyedropper.</p>
       <div class="links">
-        <span class="btn disabled">Open Stage 2 App (not built yet)</span>
+        <a class="btn primary" href="stage-2/index.html">Open Stage 2 App</a>
+        <a class="btn" href="stage-2/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-2/checks-report.html">Checks &amp; M0–M36 Report</a>
+        <a class="btn" href="stage-2/perf-log.md">Performance Log</a>
       </div>
       <dl>
         <dt>End tag</dt>
-        <dd><code>stage-2-done</code> (pending)</dd>
+        <dd><code>stage-2-done</code> (pending Seven's real-pen test)</dd>
         <dt>Spec</dt>
         <dd><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/specs/stage-2-painter.md">Stage 2: painter</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/painter/README.md">Part 2: Painter (overview)</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/painter/1-view.md">1. The view</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/painter/2-layers-and-undo.md">2. Layers and undo</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/painter/3-pressure-and-smoothing.md">3. Pressure and smoothing</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/painter/4-brushes-and-tools.md">4. Brushes and tools</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/processing-pen-data/pressure-curves/README.md">Pressure curves</a> &amp; <a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/processing-pen-data/pressure-curves/editing-a-curve.md">Editing a curve</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/painting-app-ui/view-management.md">View management</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/painting-app-ui/layer-management.md">Layer management</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/painting-app-ui/colour-picker.md">Colour picker</a></li>
+          </ul>
+        </dd>
       </dl>
     </section>
   </main>

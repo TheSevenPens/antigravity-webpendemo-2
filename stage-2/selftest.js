@@ -1026,6 +1026,257 @@
       app.renderViewFull();
     }
 
+    // ==================== STEP 9: FIVE COMBINED-FEATURE TESTS (CF1-CF5) ====================
+    {
+      function dispatchPenLine(x0, y0, x1, y1, p, buttons, pid) {
+        const c0 = display.docToClient(app.view.docToView(x0, y0).x, app.view.docToView(x0, y0).y);
+        const c1 = display.docToClient(app.view.docToView(x1, y1).x, app.view.docToView(x1, y1).y);
+        const b = buttons === undefined ? 1 : buttons;
+        const id = pid || 501;
+        viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: id, pointerType: 'pen', isPrimary: true, clientX: c0.x, clientY: c0.y, buttons: b, pressure: p }));
+        viewCanvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: id, pointerType: 'pen', isPrimary: true, clientX: c1.x, clientY: c1.y, buttons: b, pressure: p }));
+        viewCanvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: id, pointerType: 'pen', isPrimary: true, clientX: c1.x, clientY: c1.y, buttons: 0, pressure: 0 }));
+      }
+
+      // CF1: Sketch to ink (import sketch -> lower opacity -> lock -> ink above incl. partial & opaque white -> hide -> export transparent PNG -> decode & verify)
+      const d1 = new Doc.PainterDocument(160, 120, { initialLayers: 1 });
+      const h1 = new H.HistoryManager(d1);
+      app.replaceDocument(d1, h1);
+      app.view.zoom = 1.0; app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = 120; app.view.panY = 80; app.renderViewFull();
+
+      const skCanvas = document.createElement('canvas'); skCanvas.width = 160; skCanvas.height = 120;
+      const skCtx = skCanvas.getContext('2d');
+      skCtx.fillStyle = 'rgba(80, 90, 110, 0.8)'; skCtx.fillRect(10, 10, 140, 100);
+      const sketchLay = h1.importImageAsLayer(skCanvas, 'Sketch');
+      h1.setLayerProp(sketchLay.id, 'opacity', 0.4, 1.0);
+      h1.setLayerProp(sketchLay.id, 'locked', true, false);
+      const undoBeforeRefuse = h1.undoStack.length;
+      // Attempt to paint on locked sketch -> must be refused with 0 undo added!
+      dispatchPenLine(30, 30, 80, 30, 0.8, 1, 501);
+      const lockRefusedOk = h1.undoStack.length === undoBeforeRefuse;
+
+      // Add ink layer above sketch; paint opaque black, 40% black, and deliberate opaque WHITE
+      const inkLay = h1.addLayerAboveActive('Ink');
+      app.setBrush('round'); app.setEraseMode(false);
+      const svR1 = JSON.parse(JSON.stringify(app.brushConfigs.round));
+      app.brushConfigs.round.size = 14; app.brushConfigs.round.hardness = 1.0; app.brushConfigs.round.taper = 0; app.brushConfigs.round.curve = { low: 0, high: 1, bend: 0 };
+
+      app.brushConfigs.round.opacity = 1.0;
+      app.colourState.setFgRgb(0, 0, 0); app.syncColourUI();
+      dispatchPenLine(20, 30, 100, 30, 1.0, 1, 502); // opaque black
+
+      app.brushConfigs.round.opacity = 0.4;
+      app.colourState.setFgRgb(0, 0, 0); app.syncColourUI();
+      dispatchPenLine(20, 60, 100, 60, 1.0, 1, 503); // 40% transparent black
+
+      app.brushConfigs.round.opacity = 1.0;
+      app.colourState.setFgRgb(255, 255, 255); app.syncColourUI();
+      dispatchPenLine(20, 90, 100, 90, 1.0, 1, 504); // deliberate opaque WHITE
+
+      // Hide sketch & export transparent PNG
+      h1.setLayerProp(sketchLay.id, 'visible', false, true);
+      const cf1Blob = await app.exportPngBlob(false);
+      const cf1Bmp = await createImageBitmap(cf1Blob);
+      const cf1C = document.createElement('canvas'); cf1C.width = 160; cf1C.height = 120;
+      cf1C.getContext('2d').drawImage(cf1Bmp, 0, 0);
+      const cf1D = cf1C.getContext('2d').getImageData(0, 0, 160, 120).data;
+      const cf1EmptyA = cf1D[(10 * 160 + 145) * 4 + 3];
+      const cf1PartialA = cf1D[(60 * 160 + 60) * 4 + 3];
+      const wOff = (90 * 160 + 60) * 4;
+      const cf1WhiteOk = cf1D[wOff] === 255 && cf1D[wOff + 1] === 255 && cf1D[wOff + 2] === 255 && cf1D[wOff + 3] === 255;
+      Object.assign(app.brushConfigs.round, svR1);
+      check('CF1', 'Combined Sketch-to-Ink: import, opacity, lock refuses paint, ink above, hide, transparent PNG keeps opaque white',
+        lockRefusedOk && cf1Bmp.width === 160 && cf1Bmp.height === 120 && cf1EmptyA === 0 && Math.abs(cf1PartialA - 102) <= 3 && cf1WhiteOk && inkLay !== null,
+        `lockRefused=${lockRefusedOk}, emptyA=${cf1EmptyA}, partialA=${cf1PartialA}, whiteOk=${cf1WhiteOk}`);
+
+      // CF2: History across edits (paint A -> duplicate -> move copy below A -> erase copy; undo & redo each comparing pixels, order, selection & thumbnails; A intact)
+      const d2 = new Doc.PainterDocument(120, 90, { initialLayers: 1 });
+      const h2 = new H.HistoryManager(d2);
+      app.replaceDocument(d2, h2);
+      app.view.zoom = 1.0; app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = 120; app.view.panY = 80; app.renderViewFull();
+      app.setBrush('round'); app.setEraseMode(false);
+      app.colourState.setFgRgb(200, 30, 50); app.syncColourUI();
+
+      function captureState(docObj) {
+        return {
+          order: docObj.layers.map(l => l.id).join(','),
+          activeId: docObj.activeLayerId,
+          layers: docObj.layers.map(l => {
+            const tc = app.getThumbCanvas(l.id);
+            const tData = tc ? new Uint8ClampedArray(tc.getContext('2d').getImageData(0, 0, tc.width, tc.height).data) : null;
+            return { id: l.id, pixels: new Uint8ClampedArray(l.pixels), thumb: tData };
+          })
+        };
+      }
+      function statesEqual(a, b) {
+        if (a.order !== b.order || a.activeId !== b.activeId || a.layers.length !== b.layers.length) return false;
+        for (let i = 0; i < a.layers.length; i++) {
+          if (a.layers[i].id !== b.layers[i].id) return false;
+          if (!arraysEqual(a.layers[i].pixels, b.layers[i].pixels)) return false;
+          if (a.layers[i].thumb && b.layers[i].thumb && !arraysEqual(a.layers[i].thumb, b.layers[i].thumb)) return false;
+        }
+        return true;
+      }
+
+      const layAId = d2.layers[0].id;
+      const snaps = [captureState(d2)]; // S0: blank A
+      // Step 1: paint on A
+      dispatchPenLine(20, 45, 100, 45, 1.0, 1, 510);
+      const aPaintedSnap = new Uint8ClampedArray(d2.getLayerById(layAId).pixels);
+      snaps.push(captureState(d2)); // S1: painted A
+      // Step 2: duplicate A -> copy above A
+      const copyLay = h2.duplicateActiveLayer();
+      app.flushDirtyDocument(); app.updateThumbnail(copyLay.id); app.renderLayersPanel(false);
+      snaps.push(captureState(d2)); // S2: duplicated
+      // Step 3: move copy below A (index 0)
+      h2.reorderLayer(copyLay.id, 0);
+      app.flushDirtyDocument(); app.renderLayersPanel(false);
+      snaps.push(captureState(d2)); // S3: copy below A
+      // Step 4: erase middle of copy
+      app.setBrush('eraser');
+      dispatchPenLine(60, 20, 60, 70, 1.0, 1, 511);
+      snaps.push(captureState(d2)); // S4: copy erased
+
+      const aIntact = arraysEqual(d2.getLayerById(layAId).pixels, aPaintedSnap);
+      let undoStepsOk = true;
+      for (let step = 3; step >= 0; step--) {
+        app.doUndo();
+        if (!statesEqual(captureState(d2), snaps[step])) undoStepsOk = false;
+      }
+      let redoStepsOk = true;
+      for (let step = 1; step <= 4; step++) {
+        app.doRedo();
+        if (!statesEqual(captureState(d2), snaps[step])) redoStepsOk = false;
+      }
+      app.setBrush('round');
+      check('CF2', 'Combined History: paint->duplicate->reorder->erase; every undo & redo matches pixels, order, selection & thumbs; A intact',
+        aIntact && undoStepsOk && redoStepsOk, `aIntact=${aIntact}, undoOk=${undoStepsOk}, redoOk=${redoStepsOk}`);
+
+      // CF3: Opacity (20% round stroke self-crossing stays 20%; second 20% stroke over it gives 36%)
+      const d3 = new Doc.PainterDocument(120, 120, { initialLayers: 1 });
+      const e3 = new PB.PainterBrushEngine(d3);
+      const cfg3 = PB.createDefaultBrushConfigs().round;
+      cfg3.size = 16; cfg3.opacity = 0.20; cfg3.hardness = 1.0; cfg3.taper = 0; cfg3.curve = { low: 0, high: 1, bend: 0 };
+      // Self-crossing figure-8 / loop stroke crossing (60, 60) twice within ONE stroke!
+      e3.playStroke([
+        { x: 20, y: 60, pressure: 1.0, timeMs: 0 },
+        { x: 100, y: 60, pressure: 1.0, timeMs: 10 },
+        { x: 60, y: 20, pressure: 1.0, timeMs: 20 },
+        { x: 60, y: 100, pressure: 1.0, timeMs: 30 }
+      ], cfg3, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      const aCross1 = d3.layers[0].pixels[(60 * 120 + 60) * 4 + 3]; // expect ~51 (20% of 255)
+      // Second 20% stroke over (60, 60) -> 0.2 + 0.8*0.2 = 0.36 (~92)
+      e3.playStroke([
+        { x: 20, y: 60, pressure: 1.0, timeMs: 40 },
+        { x: 100, y: 60, pressure: 1.0, timeMs: 50 }
+      ], cfg3, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      const aCross2 = d3.layers[0].pixels[(60 * 120 + 60) * 4 + 3]; // expect ~92 (36% of 255)
+      check('CF3', 'Combined Opacity: 20% self-crossing stroke stays 20% (~51); second 20% stroke gives 36% (~92)',
+        Math.abs(aCross1 - 51) <= 2 && Math.abs(aCross2 - 92) <= 2,
+        `stroke1CrossA=${aCross1} (${(aCross1 / 255 * 100).toFixed(1)}%), stroke2OverA=${aCross2} (${(aCross2 / 255 * 100).toFixed(1)}%)`);
+
+      // CF4: Brush independence (Round curve 10%-80% bend 0 -> edit Pencil curve -> return to Round -> 5%/45%/80% paint 0/16/32 px wide)
+      const d4 = new Doc.PainterDocument(220, 220, { initialLayers: 1 });
+      const h4 = new H.HistoryManager(d4);
+      app.replaceDocument(d4, h4);
+      app.view.zoom = 1.0; app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = 120; app.view.panY = 80; app.renderViewFull();
+      const svR4 = JSON.parse(JSON.stringify(app.brushConfigs.round));
+      const svP4 = JSON.parse(JSON.stringify(app.brushConfigs.pencil));
+
+      app.setBrush('round'); app.setEraseMode(false);
+      app.brushConfigs.round.size = 32; app.brushConfigs.round.minWidth = 0; app.brushConfigs.round.taper = 0; app.brushConfigs.round.hardness = 1;
+      app.brushConfigs.round.curve = { low: 0.10, high: 0.80, bend: 0 };
+      // Switch to Pencil and mutate its curve & size
+      app.setBrush('pencil');
+      app.brushConfigs.pencil.size = 60;
+      app.brushConfigs.pencil.curve = { low: 0.30, high: 0.90, bend: 0.6 };
+      // Return to Round and draw at 5%, 45%, 80%
+      app.setBrush('round');
+      dispatchPenLine(20, 40, 180, 40, 0.05, 1, 520);
+      dispatchPenLine(20, 100, 180, 100, 0.45, 1, 521);
+      dispatchPenLine(20, 170, 180, 170, 0.80, 1, 522);
+      function bandW(docObj, x, y0, y1) {
+        let c = 0; const p = docObj.layers[0].pixels;
+        for (let y = y0; y < y1; y++) if (p[(y * docObj.width + x) * 4 + 3] > 100) c++;
+        return c;
+      }
+      const cf4W5 = bandW(d4, 100, 10, 70);
+      const cf4W45 = bandW(d4, 100, 75, 130);
+      const cf4W80 = bandW(d4, 100, 140, 210);
+      Object.assign(app.brushConfigs.round, svR4);
+      Object.assign(app.brushConfigs.pencil, svP4);
+      check('CF4', 'Combined Brush Independence: Round 10-80% survives Pencil edits; 5/45/80% paint 0/16/32 px wide',
+        cf4W5 === 0 && Math.abs(cf4W45 - 16) <= 2 && Math.abs(cf4W80 - 32) <= 2,
+        `widths=[${cf4W5}, ${cf4W45}, ${cf4W80}]`);
+
+      // CF5: Workflow without a pen tester (sketch Pencil -> tune curve -> switch Round ink -> erase with Pencil erase mode -> Eraser -> return Pencil: size/curve/paint unchanged, lower layer intact)
+      const d5 = new Doc.PainterDocument(200, 160, { initialLayers: 2 });
+      const h5 = new H.HistoryManager(d5);
+      // Paint reference pattern on lower layer 0
+      for (let y = 20; y < 140; y++) for (let x = 20; x < 180; x++) {
+        const o = (y * 200 + x) * 4;
+        d5.layers[0].pixels[o] = 60; d5.layers[0].pixels[o + 1] = 120; d5.layers[0].pixels[o + 2] = 200; d5.layers[0].pixels[o + 3] = 255;
+      }
+      const lowerSnap = new Uint8ClampedArray(d5.layers[0].pixels);
+      d5.activeLayerId = d5.layers[1].id;
+      app.replaceDocument(d5, h5);
+      app.view.zoom = 1.0; app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+      app.view.panX = 120; app.view.panY = 80; app.renderViewFull();
+
+      const svP5 = JSON.parse(JSON.stringify(app.brushConfigs.pencil));
+      const svR5 = JSON.parse(JSON.stringify(app.brushConfigs.round));
+      const svE5 = JSON.parse(JSON.stringify(app.brushConfigs.eraser));
+
+      // 1. Sketch with Pencil & tune its size + curve
+      app.setBrush('pencil'); app.setEraseMode(false);
+      app.brushConfigs.pencil.size = 18;
+      app.brushConfigs.pencil.curve = { low: 0.12, high: 0.85, bend: 0.25 };
+      app.colourState.setFgRgb(20, 20, 20); app.syncColourUI();
+      dispatchPenLine(30, 40, 170, 40, 0.7, 1, 530);
+      const lowOk1 = arraysEqual(d5.layers[0].pixels, lowerSnap);
+
+      // 2. Switch to Round to ink
+      app.setBrush('round'); app.setEraseMode(false);
+      app.brushConfigs.round.size = 12;
+      dispatchPenLine(30, 80, 170, 80, 0.9, 1, 531);
+      const lowOk2 = arraysEqual(d5.layers[0].pixels, lowerSnap);
+
+      // 3. Erase with Pencil in erase mode across the Round ink line at x=80
+      app.setBrush('pencil'); app.setEraseMode(true);
+      dispatchPenLine(80, 60, 80, 100, 0.9, 1, 532);
+      const pencilErasedOk = d5.layers[1].pixels[(80 * 200 + 80) * 4 + 3] < 100;
+      const lowOk3 = arraysEqual(d5.layers[0].pixels, lowerSnap);
+
+      // 4. Switch to Eraser brush and erase across x=120
+      app.setBrush('eraser');
+      dispatchPenLine(120, 60, 120, 100, 0.9, 1, 533);
+      const eraserErasedOk = d5.layers[1].pixels[(80 * 200 + 120) * 4 + 3] === 0;
+      const lowOk4 = arraysEqual(d5.layers[0].pixels, lowerSnap);
+
+      // 5. Return to Pencil (paint mode): verify size, curve, and painting unchanged
+      app.setBrush('pencil'); app.setEraseMode(false);
+      const pCfg = app.brushConfigs.pencil;
+      const pencilKept = pCfg.size === 18 && pCfg.curve.low === 0.12 && pCfg.curve.high === 0.85 && pCfg.curve.bend === 0.25;
+      dispatchPenLine(30, 120, 170, 120, 0.7, 1, 534);
+      const pencilRepainted = d5.layers[1].pixels[(120 * 200 + 100) * 4 + 3] > 60;
+      const lowOk5 = arraysEqual(d5.layers[0].pixels, lowerSnap);
+
+      Object.assign(app.brushConfigs.pencil, svP5);
+      Object.assign(app.brushConfigs.round, svR5);
+      Object.assign(app.brushConfigs.eraser, svE5);
+      app.setBrush('round'); app.setEraseMode(false);
+      app.replaceDocument(origDoc, origHist);
+      app.view.fitDocument(origDoc.width, origDoc.height, viewCanvas.width, viewCanvas.height);
+      app.renderViewFull();
+
+      check('CF5', 'Combined Workflow: Pencil sketch->tune->Round ink->Pencil erase->Eraser->Pencil intact; lower layer untouched throughout',
+        lowOk1 && lowOk2 && lowOk3 && lowOk4 && lowOk5 && pencilErasedOk && eraserErasedOk && pencilKept && pencilRepainted,
+        `pencilKept=${pencilKept}, pencilErased=${pencilErasedOk}, eraserErased=${eraserErasedOk}, repainted=${pencilRepainted}, lowerIntact=${lowOk1 && lowOk2 && lowOk3 && lowOk4 && lowOk5}`);
+    }
+
     // PF7 at end on restored 4000x3000 doc
     {
       const smallDocRect = { x: 1800, y: 1300, w: 128, h: 128 };
@@ -1043,7 +1294,7 @@
     }
 
     const passed = results.filter(r => r.pass).length;
-    const report = { done: true, stage: 'stage-2-step-8', passed, total: results.length, results };
+    const report = { done: true, stage: 'stage-2-step-9', passed, total: results.length, results };
     global.__selftest = report;
 
     const overlay = document.getElementById('selftest-overlay');

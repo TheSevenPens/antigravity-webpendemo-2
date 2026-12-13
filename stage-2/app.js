@@ -909,12 +909,14 @@
   layerDelBtn.addEventListener('click', () => { if (doc.layers.length <= 1) { showNotice('Cannot delete the last remaining layer'); return; } if (history.deleteActiveLayer().ok) { flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); } });
 
   function doUndo() {
+    if (engine.active) return;
     const res = history.undo(); if (!res) return;
     flushDirtyDocument();
     for (const id of res.dirtyLayerIds) updateThumbnail(id);
     renderLayersPanel(false); updateViewControls();
   }
   function doRedo() {
+    if (engine.active) return;
     const res = history.redo(); if (!res) return;
     flushDirtyDocument();
     for (const id of res.dirtyLayerIds) updateThumbnail(id);

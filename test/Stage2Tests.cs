@@ -149,4 +149,327 @@ internal static class Stage2Tests
         }
         return allPass ? 0 : 1;
     }
+
+    // Long-session undo test (Part 2, 2-layers-and-undo.md):
+    // 4000x3000 3 visible layers, 200 Stroke Corpus strokes (50 x 4 rounds, incl. long diagonals) + layer prop edits,
+    // verify >=50 edit undo/redo bit-for-bit across all 3 layers (144 MB) under default 512 MB budget AND tight forced-drop budget!
+    public static async Task<int> RunLongUndoStage2Async(string repoRoot, string[] args)
+    {
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        await using var cdp = await CdpSession.LaunchAsync(scale: 1.0, visible: false, width: 1280, height: 800);
+        await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/stage-2/index.html?doc=4000x3000", settleMs: 400);
+        await cdp.EvalAsync("window.__stage2App.display.readyPromise");
+
+        const string js = @"((budgetBytes) => {
+            const t0 = performance.now();
+            const Doc = window.PenKernel.document;
+            const H = window.PenKernel.history;
+            const R = window.PenKernel.replay;
+            const PB = window.PenKernel.painterBrush;
+
+            const doc = new Doc.PainterDocument(4000, 3000, { initialLayers: 3 });
+            const hist = new H.HistoryManager(doc, { budgetBytes });
+            const eng = new PB.PainterBrushEngine(doc);
+            const scTake = window.PenKernel.strokeCorpusData.smoothPressureChange;
+            const baseCfg = PB.createDefaultBrushConfigs().round;
+            baseCfg.size = 18;
+            baseCfg.taper = 0;
+
+            // Build 50 varied strokes across the 4000x3000 canvas (including long diagonals!)
+            const templates = [];
+            for (let k = 0; k < 50; k++) {
+                let rect;
+                if (k % 10 === 0) {
+                    // Long diagonal spanning ~2600x1900 px!
+                    const ox = (k * 37) % 500;
+                    const oy = (k * 29) % 400;
+                    rect = { x: 200 + ox, y: 200 + oy, w: 2600, h: 1900 };
+                } else {
+                    const gx = (k % 7) * 520 + 160;
+                    const gy = Math.floor((k % 35) / 7) * 520 + 180;
+                    rect = { x: gx, y: gy, w: 380 + (k % 4) * 80, h: 240 + (k % 3) * 90 };
+                }
+                templates.push(R.fromStrokeCorpus(scTake, { fitRect: rect, preserveAspect: false }).samples);
+            }
+
+            // Total edits = 4 rounds * (50 strokes + 1 layer edit) = 204 edits.
+            // Checkpoint 50 edits before the end = after edit #154!
+            const TOTAL_EDITS = 204;
+            const PROMISED_DEPTH = 50;
+            const CHECKPOINT_AT = TOTAL_EDITS - PROMISED_DEPTH;
+
+            function snapAll() {
+                return {
+                    activeId: doc.activeLayerId,
+                    layers: doc.layers.map(l => ({
+                        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
+                        pixels: new Uint8ClampedArray(l.pixels)
+                    }))
+                };
+            }
+            function compareAll(snap) {
+                if (doc.layers.length !== snap.layers.length) return false;
+                for (let i = 0; i < doc.layers.length; i++) {
+                    const a = doc.layers[i], b = snap.layers[i];
+                    if (a.id !== b.id || a.name !== b.name || a.visible !== b.visible || a.opacity !== b.opacity) return false;
+                    const pa = a.pixels, pb = b.pixels;
+                    if (pa.length !== pb.length) return false;
+                    // Fast 32-bit view compare over 48 MB per layer (144 MB total across 3 layers)
+                    const a32 = new Uint32Array(pa.buffer, pa.byteOffset, pa.byteLength >> 2);
+                    const b32 = new Uint32Array(pb.buffer, pb.byteOffset, pb.byteLength >> 2);
+                    for (let j = 0; j < a32.length; j++) if (a32[j] !== b32[j]) return false;
+                }
+                return true;
+            }
+
+            let editNum = 0;
+            let peakBytes = 0;
+            let checkpointSnap = null;
+
+            for (let round = 0; round < 4; round++) {
+                for (let k = 0; k < 50; k++) {
+                    doc.activeLayerId = doc.layers[(round + k) % 3].id;
+                    const samples = templates[k];
+                    const color = { r: ((k * 31) % 255) / 255, g: ((round * 70 + k * 7) % 255) / 255, b: ((200 - k * 3) % 255) / 255 };
+                    eng.begin(samples[0], baseCfg, { color, erase: false });
+                    for (let i = 1; i < samples.length; i++) {
+                        if (samples[i].phase === 'u') break;
+                        eng.move(samples[i]);
+                    }
+                    eng.end(null, () => hist.commitActiveStroke());
+                    editNum++;
+                    if (hist.totalBytes > peakBytes) peakBytes = hist.totalBytes;
+                    if (editNum === CHECKPOINT_AT) checkpointSnap = snapAll();
+                }
+                // Layer opacity or visibility edit between rounds
+                const targetLay = doc.layers[round % 3];
+                if (round % 2 === 0) {
+                    hist.setLayerProp(targetLay.id, 'opacity', 0.75 - round * 0.05, targetLay.opacity);
+                } else {
+                    hist.setLayerProp(targetLay.id, 'visible', !targetLay.visible, targetLay.visible);
+                }
+                editNum++;
+                if (hist.totalBytes > peakBytes) peakBytes = hist.totalBytes;
+                if (editNum === CHECKPOINT_AT) checkpointSnap = snapAll();
+            }
+
+            const finalSnap = snapAll();
+            const keptAfter = hist.undoStack.length;
+            const droppedAfter = hist.droppedCount;
+            const endBytes = hist.totalBytes;
+
+            let canUndo50 = keptAfter >= PROMISED_DEPTH;
+            for (let i = 0; i < PROMISED_DEPTH; i++) {
+                if (!hist.undo()) canUndo50 = false;
+            }
+            const undoMatch = canUndo50 && compareAll(checkpointSnap);
+
+            let canRedo50 = true;
+            for (let i = 0; i < PROMISED_DEPTH; i++) {
+                if (!hist.redo()) canRedo50 = false;
+            }
+            const redoMatch = canRedo50 && compareAll(finalSnap);
+
+            return {
+                budgetBytes,
+                edits: editNum,
+                peakBytes,
+                endBytes,
+                kept: keptAfter,
+                dropped: droppedAfter,
+                undoMatch,
+                redoMatch,
+                elapsedMs: Math.round(performance.now() - t0)
+            };
+        })";
+
+        var runA = await cdp.EvalAsync($"{js}(512 * 1024 * 1024)");
+        long peakA = runA.GetProperty("peakBytes").GetInt64();
+        int keptA = runA.GetProperty("kept").GetInt32();
+        int droppedA = runA.GetProperty("dropped").GetInt32();
+        bool okA = runA.GetProperty("undoMatch").GetBoolean() && runA.GetProperty("redoMatch").GetBoolean() && keptA >= 50 && peakA <= 512L * 1024 * 1024;
+        Console.WriteLine($"[{(okA ? "PASS" : "FAIL")}] LongUndo-Default (512 MB): edits={runA.GetProperty("edits").GetInt32()}, peak={peakA / (1024.0 * 1024.0):F2} MB, end={runA.GetProperty("endBytes").GetInt64() / (1024.0 * 1024.0):F2} MB, kept={keptA}, dropped={droppedA}, undo50Exact={runA.GetProperty("undoMatch").GetBoolean()}, redo50Exact={runA.GetProperty("redoMatch").GetBoolean()}, time={runA.GetProperty("elapsedMs").GetInt32()}ms");
+
+        // Tight budget: ~55% of Run A's peak bytes -> forces substantial dropping while still keeping >= 50 edits!
+        long tightBudget = Math.Max(48L * 1024 * 1024, (long)(peakA * 0.55));
+        // Round to whole MB for clean reporting
+        tightBudget = ((tightBudget / (1024 * 1024)) + 1) * 1024L * 1024L;
+        var runB = await cdp.EvalAsync($"{js}({tightBudget})");
+        long peakB = runB.GetProperty("peakBytes").GetInt64();
+        long endB = runB.GetProperty("endBytes").GetInt64();
+        int keptB = runB.GetProperty("kept").GetInt32();
+        int droppedB = runB.GetProperty("dropped").GetInt32();
+        bool okB = runB.GetProperty("undoMatch").GetBoolean() && runB.GetProperty("redoMatch").GetBoolean() && keptB >= 50 && droppedB > 0 && endB <= tightBudget;
+        Console.WriteLine($"[{(okB ? "PASS" : "FAIL")}] LongUndo-Tight ({tightBudget / (1024 * 1024)} MB): edits={runB.GetProperty("edits").GetInt32()}, peak={peakB / (1024.0 * 1024.0):F2} MB, end={endB / (1024.0 * 1024.0):F2} MB, kept={keptB}, dropped={droppedB}, undo50Exact={runB.GetProperty("undoMatch").GetBoolean()}, redo50Exact={runB.GetProperty("redoMatch").GetBoolean()}, time={runB.GetProperty("elapsedMs").GetInt32()}ms");
+
+        return (okA && okB) ? 0 : 1;
+    }
+
+    // Visible-Chrome GPU speed benchmark on 4000x3000 at 2.25x display scale:
+    // Fit & 200% for all 4 brushes, plus Thumbnails OFF comparison, plus Large Imported Layer present!
+    public static async Task<int> RunPerfStage2Async(string repoRoot, string[] args)
+    {
+        bool visible = true;
+        double scale = 2.25;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--headless") visible = false;
+            else if (args[i] == "--visible") visible = true;
+            else if (args[i] == "--scale" && i + 1 < args.Length) scale = double.Parse(args[++i], CultureInfo.InvariantCulture);
+        }
+
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: visible, width: 1280, height: 800);
+        await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/stage-2/index.html?doc=4000x3000", settleMs: 500);
+        await cdp.EvalAsync("window.__stage2App.display.readyPromise");
+        await Task.Delay(200);
+
+        var envInfo = await cdp.EvalAsync(@"(() => {
+            const app = window.__stage2App;
+            const glC = document.createElement('canvas');
+            const gl = glC.getContext('webgl');
+            let renderer = 'unknown';
+            if (gl) {
+                const ext = gl.getExtension('WEBGL_debug_renderer_info');
+                renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+            }
+            return {
+                dpr: window.devicePixelRatio,
+                viewW: app.viewCanvas.width,
+                viewH: app.viewCanvas.height,
+                willReadFrequently: app.display.ctx.getContextAttributes().willReadFrequently,
+                renderer
+            };
+        })()");
+        Console.WriteLine($"=== Stage 2 GPU Perf (4000x3000, visible={visible}, scale={scale}, dpr={envInfo.GetProperty("dpr").GetDouble()}, view={envInfo.GetProperty("viewW").GetInt32()}x{envInfo.GetProperty("viewH").GetInt32()}, willReadFrequently={envInfo.GetProperty("willReadFrequently").GetBoolean()}, GPU='{envInfo.GetProperty("renderer").GetString()}', chrome={cdp.ChromeVersion}) ===");
+
+        async Task RunScenario(string label, string brushId, string zoomMode, bool thumbsOn, bool withImportedLayer)
+        {
+            var res = await cdp.EvalAsync($@"(async () => {{
+                const app = window.__stage2App;
+                const Doc = window.PenKernel.document;
+                const H = window.PenKernel.history;
+
+                const d = new Doc.PainterDocument(4000, 3000, {{ initialLayers: 3 }});
+                const h = new H.HistoryManager(d);
+                if ({(withImportedLayer ? "true" : "false")}) {{
+                    const ic = document.createElement('canvas');
+                    ic.width = 3000; ic.height = 2200;
+                    const ix = ic.getContext('2d');
+                    const gr = ix.createLinearGradient(0, 0, 3000, 2200);
+                    gr.addColorStop(0, '#c8d6e5'); gr.addColorStop(1, '#576574');
+                    ix.fillStyle = gr; ix.fillRect(0, 0, 3000, 2200);
+                    const imp = h.importImageAsLayer(ic, 'ImportedSketch');
+                    imp.opacity = 0.6;
+                    h.addLayerAboveActive('Ink');
+                }}
+                // For eraser benchmark, paint a base coat on active layer so erasing does real pixel work
+                if ('{brushId}' === 'eraser') {{
+                    const p = d.getActiveLayer().pixels;
+                    for (let y = 400; y < 2600; y++) {{
+                        let o = (y * 4000 + 400) * 4;
+                        for (let x = 400; x < 3600; x++, o += 4) {{ p[o] = 60; p[o + 1] = 90; p[o + 2] = 140; p[o + 3] = 255; }}
+                    }}
+                }}
+                app.setThumbnailsEnabled({(thumbsOn ? "true" : "false")});
+                app.replaceDocument(d, h);
+                app.setBrush('{brushId}');
+                app.setEraseMode(false);
+                if ('{zoomMode}' === 'fit') {{
+                    app.view.fitDocument(4000, 3000, app.viewCanvas.width, app.viewCanvas.height);
+                }} else {{
+                    app.view.zoom = 2.0;
+                    app.view.angleDeg = 0; app.view.flipH = false; app.view.flipV = false;
+                    app.view.panX = -1500; app.view.panY = -1000;
+                }}
+                app.renderViewFull();
+
+                const rect = app.viewCanvas.getBoundingClientRect();
+                const workMs = [];
+                const penToDrawnMs = [];
+                const penUpMs = [];
+                const rafGaps = [];
+                let lastRaf = performance.now();
+
+                // Warmup 1 short stroke
+                const wx0 = rect.left + rect.width * 0.25, wy0 = rect.top + rect.height * 0.35;
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: 700, pointerType: 'pen', isPrimary: true, clientX: wx0, clientY: wy0, buttons: 1, pressure: 0.7 }}));
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: 700, pointerType: 'pen', isPrimary: true, clientX: wx0 + 80, clientY: wy0 + 40, buttons: 1, pressure: 0.7 }}));
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, pointerId: 700, pointerType: 'pen', isPrimary: true, clientX: wx0 + 80, clientY: wy0 + 40, buttons: 0, pressure: 0 }}));
+                await new Promise(r => requestAnimationFrame(r));
+                await new Promise(r => requestAnimationFrame(r));
+                lastRaf = performance.now();
+
+                // 3 long fast strokes, 35 animation frames each (~1.75s total per scenario)
+                for (let stroke = 0; stroke < 3; stroke++) {{
+                    const pid = 710 + stroke;
+                    const sx0 = rect.left + rect.width * (0.15 + stroke * 0.05);
+                    const sy0 = rect.top + rect.height * (0.20 + stroke * 0.12);
+                    const sx1 = rect.left + rect.width * 0.85;
+                    const sy1 = rect.top + rect.height * (0.75 - stroke * 0.08);
+                    let first = true;
+                    for (let f = 0; f < 35; f++) {{
+                        await new Promise(r => requestAnimationFrame(r));
+                        const rafNow = performance.now();
+                        rafGaps.push(rafNow - lastRaf);
+                        lastRaf = rafNow;
+                        const t = f / 34;
+                        const cx = sx0 + (sx1 - sx0) * t;
+                        const cy = sy0 + (sy1 - sy0) * t + Math.sin(t * Math.PI * 3) * 28;
+                        const pr = 0.25 + 0.65 * Math.sin(t * Math.PI);
+                        const tStart = performance.now();
+                        if (first) {{
+                            app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 1, pressure: pr, tiltX: 35, tiltY: 15 }}));
+                            first = false;
+                        }} else {{
+                            app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 1, pressure: pr, tiltX: 35, tiltY: 15 }}));
+                        }}
+                        const tEnd = performance.now();
+                        workMs.push(tEnd - tStart);
+                        penToDrawnMs.push(tEnd - tStart);
+                    }}
+                    // Pen-up frame measured separately (commit + tile undo + optional thumbnail update!)
+                    await new Promise(r => requestAnimationFrame(r));
+                    const rafUp = performance.now();
+                    rafGaps.push(rafUp - lastRaf);
+                    lastRaf = rafUp;
+                    const u0 = performance.now();
+                    app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: sx1, clientY: sy1, buttons: 0, pressure: 0 }}));
+                    penUpMs.push(performance.now() - u0);
+                }}
+
+                function pct(arr, q) {{
+                    const s = arr.slice().sort((a, b) => a - b);
+                    return s[Math.min(s.length - 1, Math.floor(s.length * q))];
+                }}
+                const dropped = rafGaps.filter(g => g > 25).length;
+                return {{
+                    frames: workMs.length,
+                    workP50: pct(workMs, 0.50),
+                    workP95: pct(workMs, 0.95),
+                    workP99: pct(workMs, 0.99),
+                    penUpMax: Math.max(...penUpMs),
+                    penUpAvg: penUpMs.reduce((a, b) => a + b, 0) / penUpMs.length,
+                    dropped,
+                    totalGaps: rafGaps.length
+                }};
+            }})()");
+
+            Console.WriteLine($"  {label,-32} | work p50={res.GetProperty("workP50").GetDouble():F2}ms p95={res.GetProperty("workP95").GetDouble():F2}ms p99={res.GetProperty("workP99").GetDouble():F2}ms | penUp avg={res.GetProperty("penUpAvg").GetDouble():F2}ms max={res.GetProperty("penUpMax").GetDouble():F2}ms | dropped(>25ms)={res.GetProperty("dropped").GetInt32()}/{res.GetProperty("totalGaps").GetInt32()}");
+        }
+
+        foreach (var zoom in new[] { "fit", "200" })
+        {
+            foreach (var brush in new[] { "round", "airbrush", "pencil", "eraser" })
+            {
+                await RunScenario($"{brush} @ {zoom} (thumbs ON)", brush, zoom, thumbsOn: true, withImportedLayer: false);
+            }
+        }
+        await RunScenario("round @ fit (thumbs OFF)", "round", "fit", thumbsOn: false, withImportedLayer: false);
+        await RunScenario("pencil @ fit (thumbs OFF)", "pencil", "fit", thumbsOn: false, withImportedLayer: false);
+        await RunScenario("round @ fit (+3000x2200 import)", "round", "fit", thumbsOn: true, withImportedLayer: true);
+        await RunScenario("round @ 200 (+3000x2200 import)", "round", "200", thumbsOn: true, withImportedLayer: true);
+
+        return 0;
+    }
 }

@@ -16,8 +16,15 @@
     const R = global.PenKernel.replay;
     const B = global.PenKernel.brush;
     const canvas = app.canvas;
-    const marker = app.marker;
+    const overlayCanvas = app.overlayCanvas;
+    const overlayCtx = app.overlayCtx;
     const display = app.display;
+
+    function overlayHasNonZeroAlpha() {
+      const d = overlayCtx.getImageData(0, 0, overlayCanvas.width, overlayCanvas.height).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
+      return false;
+    }
 
     await display.readyPromise;
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -54,14 +61,15 @@
       app.clear();
       send('pointermove', { pointerType: 'pen', pointerId: 11, clientX: cx, clientY: cy, buttons: 0, pressure: 0 });
       app.input.flushNow();
-      const hoverDisplay = marker.style.display;
-      const hoverContactClass = marker.classList.contains('contact');
+      const hoverVisible = app.overlayState.visible;
+      const hoverContact = app.overlayState.contact;
+      const hoverHasPx = overlayHasNonZeroAlpha();
 
       send('pointerdown', { pointerType: 'pen', pointerId: 11, clientX: cx + 10.25, clientY: cy + 5.75, buttons: 1, pressure: 0.25, tiltX: 15, tiltY: -22, twist: 135 });
       app.input.flushNow();
-      const touchDisplay = marker.style.display;
-      const touchContactClass = marker.classList.contains('contact');
-      const touchEraserClass = marker.classList.contains('eraser');
+      const touchVisible = app.overlayState.visible;
+      const touchContact = app.overlayState.contact;
+      const touchEraser = app.overlayState.eraser;
 
       send('pointermove', { pointerType: 'pen', pointerId: 11, clientX: cx + 20.5, clientY: cy + 12.125, buttons: 3, pressure: 0.72, tiltX: 18, tiltY: -25, twist: 225 });
       send('pointerup', { pointerType: 'pen', pointerId: 11, clientX: cx + 20.5, clientY: cy + 12.125, buttons: 0, pressure: 0 });
@@ -92,19 +100,20 @@
 
       send('pointerdown', { pointerType: 'pen', pointerId: 12, clientX: cx + 30, clientY: cy + 20, buttons: 32, button: 5, pressure: 0.6 });
       app.input.flushNow();
-      const eraserDisplay = marker.style.display;
-      const eraserClass = marker.classList.contains('eraser');
+      const eraserVisible = app.overlayState.visible;
+      const eraserFlag = app.overlayState.eraser;
       send('pointerup', { pointerType: 'pen', pointerId: 12, clientX: cx + 30, clientY: cy + 20, buttons: 0, button: 5, pressure: 0 });
       app.input.flushNow();
       send('pointerleave', { pointerType: 'pen', pointerId: 12, clientX: cx + 30, clientY: cy + 20, buttons: 0, pressure: 0 });
-      const leaveDisplay = marker.style.display;
+      const leaveVisible = app.overlayState.visible;
+      const leaveHasPx = overlayHasNonZeroAlpha();
 
-      check('Z6', 'Pen marker: ring on hover, dot on touch, red for eraser, gone on leave',
-        hoverDisplay === 'block' && !hoverContactClass &&
-        touchDisplay === 'block' && touchContactClass && !touchEraserClass &&
-        eraserDisplay === 'block' && eraserClass &&
-        leaveDisplay === 'none',
-        `hover=${hoverDisplay}, touch=${touchDisplay}, eraser=${eraserDisplay}/${eraserClass}, leave=${leaveDisplay}`);
+      check('Z6', 'Pen marker overlay: ring on hover, filled on touch, red for eraser, cleared on leave',
+        hoverVisible && !hoverContact && hoverHasPx &&
+        touchVisible && touchContact && !touchEraser &&
+        eraserVisible && eraserFlag &&
+        !leaveVisible && !leaveHasPx,
+        `hover=${hoverVisible}/${hoverHasPx}, touch=${touchVisible}/${touchContact}, eraser=${eraserVisible}/${eraserFlag}, leave=${leaveVisible}/${leaveHasPx}`);
       app.clear();
     }
 
@@ -737,9 +746,9 @@
       // I11: preview appears on hover and disappears on pointerleave
       send('pointermove', { pointerType: 'pen', pointerId: 75, clientX: c6a.x, clientY: c6a.y, buttons: 0, pressure: 0 });
       app.input.flushNow();
-      const shownHover = marker.style.display === 'block';
+      const shownHover = app.overlayState.visible && overlayHasNonZeroAlpha();
       send('pointerleave', { pointerType: 'pen', pointerId: 75, clientX: c6a.x, clientY: c6a.y, buttons: 0, pressure: 0 });
-      const goneLeave = marker.style.display === 'none';
+      const goneLeave = !app.overlayState.visible && !overlayHasNonZeroAlpha();
       check('I11', 'Hover preview appears on hover and disappears on pointerleave',
         shownHover && goneLeave, `shownHover=${shownHover}, goneLeave=${goneLeave}`);
 
@@ -773,8 +782,122 @@
       app.clear();
     }
 
+    // ==================== STEP 4: OVERLAY, TILT/ROTATION BRUSHES, GRAPH, PF4 ====================
+    {
+      function measureInkAspect(surf, cx, cy, halfBox) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let y = Math.max(0, cy - halfBox); y <= Math.min(surf.height - 1, cy + halfBox); y++) {
+          for (let x = Math.max(0, cx - halfBox); x <= Math.min(surf.width - 1, cx + halfBox); x++) {
+            if (surf.getPixel(x, y)[3] > 0.4) {
+              if (x < minX) minX = x; if (x > maxX) maxX = x;
+              if (y < minY) minY = y; if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return { w: maxX - minX + 1, h: maxY - minY + 1 };
+      }
+
+      // S1-OverlaySync: overlay canvas matches draw canvas in device pixels
+      check('S1-OverlaySync', 'Stacked overlay canvas matches drawing canvas device pixels',
+        overlayCanvas.width === canvas.width && overlayCanvas.height === canvas.height,
+        `draw=${canvas.width}x${canvas.height}, overlay=${overlayCanvas.width}x${overlayCanvas.height}`);
+
+      // S1-TiltDir: ellipse long axis follows azimuth
+      const lTd = new L.LayerStack(180, 120);
+      const bTd = new B.BrushEngine(lTd, { mode: 'tilt-direction', size: 28, spacing: 0.15 });
+      bTd.playStroke([{ x: 50, y: 60, pressure: 0.8, tiltX: 35, tiltY: 0, timeUs: 0, phase: 'd' }]);
+      bTd.playStroke([{ x: 130, y: 60, pressure: 0.8, tiltX: 0, tiltY: 35, timeUs: 0, phase: 'd' }]);
+      const tdH = measureInkAspect(lTd.paint, 50, 60, 40);
+      const tdV = measureInkAspect(lTd.paint, 130, 60, 40);
+      check('S1-TiltDir', 'Tilt direction brush aligns long axis with lean azimuth',
+        tdH.w > tdH.h * 2.0 && tdV.h > tdV.w * 2.0,
+        `horiz=${tdH.w}x${tdH.h}, vert=${tdV.w}x${tdV.h}`);
+
+      // S1-TiltAmt: longer when tipped further
+      const lTa = new L.LayerStack(180, 120);
+      const bTa = new B.BrushEngine(lTa, { mode: 'tilt-amount', size: 24, spacing: 0.15 });
+      bTa.playStroke([{ x: 50, y: 60, pressure: 0.8, tiltX: 0, tiltY: 0, timeUs: 0, phase: 'd' }]);
+      bTa.playStroke([{ x: 130, y: 60, pressure: 0.8, tiltX: 55, tiltY: 0, timeUs: 0, phase: 'd' }]);
+      const taUp = measureInkAspect(lTa.paint, 50, 60, 45);
+      const taFlat = measureInkAspect(lTa.paint, 130, 60, 45);
+      const upRatio = taUp.w / Math.max(1, taUp.h);
+      const flatRatio = taFlat.w / Math.max(1, taFlat.h);
+      check('S1-TiltAmt', 'Tilt amount brush elongates further as pen tips from vertical',
+        Math.abs(upRatio - 1) < 0.2 && flatRatio > 2.0,
+        `upright=${taUp.w}x${taUp.h} (${upRatio.toFixed(2)}), tilted=${taFlat.w}x${taFlat.h} (${flatRatio.toFixed(2)})`);
+
+      // S1-Rot: turned ONLY by twist (tilt has zero effect); no-rotation notice shown until twist arrives
+      const lRotA = new L.LayerStack(180, 120), lRotB = new L.LayerStack(180, 120);
+      const bRotA = new B.BrushEngine(lRotA, { mode: 'rotation', size: 28, spacing: 0.15 });
+      const bRotB = new B.BrushEngine(lRotB, { mode: 'rotation', size: 28, spacing: 0.15 });
+      bRotA.playStroke([{ x: 50, y: 60, pressure: 0.8, tiltX: 0, tiltY: 0, twist: 0, timeUs: 0, phase: 'd' }]);
+      bRotA.playStroke([{ x: 130, y: 60, pressure: 0.8, tiltX: 0, tiltY: 0, twist: 90, timeUs: 0, phase: 'd' }]);
+      // Same twist, extreme tilt -> must be pixel-identical!
+      bRotB.playStroke([{ x: 50, y: 60, pressure: 0.8, tiltX: 45, tiltY: -35, twist: 0, timeUs: 0, phase: 'd' }]);
+      bRotB.playStroke([{ x: 130, y: 60, pressure: 0.8, tiltX: -40, tiltY: 50, twist: 90, timeUs: 0, phase: 'd' }]);
+      let rotTiltDiff = 0;
+      for (let i = 0; i < lRotA.paint.data.length; i++) rotTiltDiff = Math.max(rotTiltDiff, Math.abs(lRotA.paint.data[i] - lRotB.paint.data[i]));
+      const r0 = measureInkAspect(lRotA.paint, 50, 60, 40);
+      const r90 = measureInkAspect(lRotA.paint, 130, 60, 40);
+      // Notice visibility check
+      app.clear();
+      app.setBrushMode('rotation');
+      app.renderNow();
+      const noticeBefore = getComputedStyle(app.rotationNotice).display !== 'none';
+      const cRot = display.docToClient(100, 100);
+      send('pointermove', { pointerType: 'pen', pointerId: 90, clientX: cRot.x, clientY: cRot.y, buttons: 0, pressure: 0, twist: 45 });
+      app.input.flushNow();
+      app.renderNow();
+      const noticeAfter = getComputedStyle(app.rotationNotice).display === 'none';
+      check('S1-Rot', 'Rotation brush follows twist only (tilt ignored) and reports when no twist arrived',
+        r0.w > r0.h * 2.0 && r90.h > r90.w * 2.0 && rotTiltDiff === 0 && noticeBefore && noticeAfter,
+        `tw0=${r0.w}x${r0.h}, tw90=${r90.w}x${r90.h}, tiltDiff=${rotTiltDiff}, notice=${noticeBefore}->${noticeAfter}`);
+
+      // S1-Graph: plotted by sample, holds still when idle
+      app.clear();
+      app.setBrushMode('width');
+      const rectG = canvas.getBoundingClientRect();
+      for (let i = 0; i < 30; i++) {
+        send(i === 0 ? 'pointerdown' : 'pointermove', {
+          pointerType: 'pen', pointerId: 91,
+          clientX: rectG.left + 40 + i * 3, clientY: rectG.top + 80,
+          buttons: 1, pressure: 0.1 + 0.8 * (i / 29)
+        });
+      }
+      send('pointerup', { pointerType: 'pen', pointerId: 91, clientX: rectG.left + 130, clientY: rectG.top + 80, buttons: 0, pressure: 0 });
+      app.input.flushNow();
+      app.renderNow();
+      const lenBefore = app.pressureHistory.length;
+      const rendersBefore = app.getGraphRenderCount();
+      const gSnap1 = app.graphCanvas.getContext('2d').getImageData(0, 0, app.graphCanvas.width, app.graphCanvas.height).data;
+      await new Promise(r => setTimeout(r, 150));
+      const lenAfter = app.pressureHistory.length;
+      const rendersAfter = app.getGraphRenderCount();
+      const gSnap2 = app.graphCanvas.getContext('2d').getImageData(0, 0, app.graphCanvas.width, app.graphCanvas.height).data;
+      let gSame = lenBefore === lenAfter && lenBefore >= 30 && rendersBefore === rendersAfter && gSnap1.length === gSnap2.length;
+      let gHasInk = false;
+      let maxByteDiff = 0;
+      for (let i = 0; i < gSnap1.length; i++) {
+        if ((i & 3) === 3 && gSnap1[i] > 100) gHasInk = true;
+        const d = Math.abs(gSnap1[i] - gSnap2[i]);
+        if (d > maxByteDiff) maxByteDiff = d;
+      }
+      gSame = gSame && maxByteDiff <= 1;
+      check('S1-Graph', 'Pressure graph plots by sample and holds completely still when idle',
+        gSame && gHasInk, `pts=${lenBefore}->${lenAfter}, renders=${rendersBefore}->${rendersAfter}, maxByteDiff=${maxByteDiff}, hasInk=${gHasInk}`);
+
+      // PF4: 200 large rotated ellipse outline updates < 0.5 ms/update and drawing canvas untouched
+      const pf4 = global.__measurePF4();
+      check('PF4', '200 large rotated outline updates <0.5ms/update with drawing canvas untouched',
+        pf4 && pf4.avgMs < 0.5 && pf4.drawDirtyNull,
+        pf4 ? `avg=${pf4.avgMs.toFixed(4)}ms (${pf4.totalMs.toFixed(2)}ms/200), drawDirtyNull=${pf4.drawDirtyNull}` : 'null');
+
+      app.setBrushMode('width');
+      app.clear();
+    }
+
     const passed = results.filter(r => r.pass).length;
-    const report = { done: true, stage: 'stage-1-step-3', passed, total: results.length, results };
+    const report = { done: true, stage: 'stage-1-step-4', passed, total: results.length, results };
     global.__selftest = report;
 
     const overlay = document.getElementById('selftest-overlay');

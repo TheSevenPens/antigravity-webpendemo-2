@@ -14,14 +14,23 @@
 
   const area = document.getElementById('pen-area');
   const canvas = document.getElementById('draw-canvas');
-  const marker = document.getElementById('pen-marker');
+  const overlayCanvas = document.getElementById('overlay-canvas');
+  const overlayCtx = overlayCanvas.getContext('2d');
+  const graphCanvas = document.getElementById('pressure-graph');
+  const graphCtx = graphCanvas.getContext('2d');
   const brushSelect = document.getElementById('brush-select');
   const clearBtn = document.getElementById('clear-btn');
   const statusLine = document.getElementById('status-line');
+  const rotationNotice = document.getElementById('rotation-notice');
+  const graphSamplesLabel = document.getElementById('graph-samples');
 
   if (Number.isFinite(offsetParam) && offsetParam !== 0) {
     area.style.paddingLeft = offsetParam + 'px';
     area.style.paddingTop = offsetParam + 'px';
+    overlayCanvas.style.left = offsetParam + 'px';
+    overlayCanvas.style.top = offsetParam + 'px';
+    overlayCanvas.style.width = `calc(100% - ${offsetParam}px)`;
+    overlayCanvas.style.height = `calc(100% - ${offsetParam}px)`;
   }
 
   const elType = document.getElementById('ro-pointer-type');
@@ -43,8 +52,31 @@
 
   const tracker = U.createReadoutTracker(300);
   let dirtyUI = true;
-  let markerVisible = false;
-  let markerState = { x: 0, y: 0, contact: false, eraser: false, pressure: 0 };
+  let dirtyGraph = true;
+
+  // Pressure history plotted strictly by sample index (max 300 points; holds still when idle)
+  const MAX_GRAPH_PTS = 300;
+  const pressureHistory = [];
+  let graphDirtyRectInitialized = false;
+  let graphRenderCount = 0;
+
+  // Stacked overlay state (zero recomposites of drawing canvas during hover/preview — PF4)
+  const overlayState = {
+    visible: false,
+    x: 0,
+    y: 0,
+    contact: false,
+    eraser: false,
+    pressure: 0,
+    azimuth: 0,
+    altitude: Math.PI * 0.5,
+    twist: 0,
+    isEllipse: false,
+    rx: 10,
+    ry: 10,
+    angleRad: 0
+  };
+  let lastOverlayBounds = null;
 
   let layers = null;
   let brush = null;
@@ -70,6 +102,12 @@
       eraserColor: { r: 0.85, g: 0.15, b: 0.15 },
       useEraserColor: true
     });
+    updateRotationNotice();
+  }
+
+  function updateRotationNotice() {
+    const show = brushSelect.value === 'rotation' && !tracker.state.twistNonZeroSeen;
+    rotationNotice.style.display = show ? 'inline-block' : 'none';
   }
 
   const display = D.createDisplay(canvas, {
@@ -77,6 +115,12 @@
     desynchronized: true,
     forceFallbackSizing,
     onResize: function (w, h) {
+      // Keep stacked overlay canvas identical in device pixels to draw-canvas (Layer 2)
+      if (overlayCanvas.width !== w || overlayCanvas.height !== h) {
+        overlayCanvas.width = w;
+        overlayCanvas.height = h;
+        lastOverlayBounds = null;
+      }
       if (!layers) {
         layers = new L.LayerStack(w, h, { background: { r: 1, g: 1, b: 1, a: 1 } });
         brush = new B.BrushEngine(layers, { size: defaultBrushSizePx() });
@@ -89,6 +133,23 @@
       updateEnvReadout();
     }
   });
+
+  // Size pressure graph via ResizeObserver (never per-frame layout read — M28)
+  const graphObserver = new ResizeObserver(function (entries) {
+    const entry = entries[0];
+    if (!entry) return;
+    const box = entry.devicePixelContentBoxSize && entry.devicePixelContentBoxSize[0];
+    const w = box ? box.inlineSize : Math.round(entry.contentRect.width * (window.devicePixelRatio || 1));
+    const h = box ? box.blockSize : Math.round(entry.contentRect.height * (window.devicePixelRatio || 1));
+    if (w > 0 && h > 0 && (graphCanvas.width !== w || graphCanvas.height !== h)) {
+      graphCanvas.width = w;
+      graphCanvas.height = h;
+      graphDirtyRectInitialized = true;
+      dirtyGraph = true;
+    }
+  });
+  try { graphObserver.observe(graphCanvas, { box: 'device-pixel-content-box' }); }
+  catch (_) { graphObserver.observe(graphCanvas); }
 
   const twistBug = U.detectWindowsChromiumTwistBug(navigator.userAgent, navigator.userAgentData);
   if (twistBug.affected) {
@@ -104,34 +165,157 @@
   }
   updateEnvReadout();
 
-  function updateMarkerVisual() {
-    if (!markerVisible) {
-      marker.style.display = 'none';
-      return;
-    }
-    marker.style.display = 'block';
-    marker.style.left = markerState.x + 'px';
-    marker.style.top = markerState.y + 'px';
-    marker.classList.toggle('contact', markerState.contact);
-    marker.classList.toggle('eraser', markerState.eraser);
-    if (markerState.contact) {
-      const size = Math.max(8, Math.min(48, 8 + markerState.pressure * 36));
-      marker.style.width = size + 'px';
-      marker.style.height = size + 'px';
-    } else {
-      marker.style.width = '22px';
-      marker.style.height = '22px';
+  function clearOverlayRect() {
+    if (lastOverlayBounds) {
+      overlayCtx.clearRect(lastOverlayBounds.x, lastOverlayBounds.y, lastOverlayBounds.w, lastOverlayBounds.h);
+      lastOverlayBounds = null;
     }
   }
 
-  function setMarkerFromSample(s, contact) {
-    markerVisible = true;
-    markerState.x = s.localX;
-    markerState.y = s.localY;
-    markerState.contact = contact;
-    markerState.eraser = Boolean(s.eraser);
-    markerState.pressure = s.pressure || 0;
-    updateMarkerVisual();
+  function drawOverlayFromSample(s, contact) {
+    clearOverlayRect();
+    const dpr = window.devicePixelRatio || 1;
+    const mode = brushSelect.value;
+    const isEllipticalMode = mode === 'tilt-direction' || mode === 'tilt-amount' || mode === 'rotation';
+
+    // Compute dab geometry at current sample (when hovering, use p=0.5 so elliptical guide is clearly visible)
+    const previewSample = contact ? s : Object.assign({}, s, { pressure: 0.5 });
+    const geom = brush ? brush.computeDabGeometry(previewSample) : { rx: 10 * dpr, ry: 10 * dpr, angleRad: 0, isEllipse: false };
+
+    // Stage 1 spec: larger outline for the three elliptical brushes so tilt/rotation response is clearly visible
+    const scaleMult = isEllipticalMode ? 2.4 : 1.0;
+    const rx = Math.max(5 * dpr, geom.rx * scaleMult);
+    const ry = Math.max(5 * dpr, geom.ry * scaleMult);
+    const angle = geom.angleRad || 0;
+
+    overlayState.visible = true;
+    overlayState.x = s.x;
+    overlayState.y = s.y;
+    overlayState.contact = contact;
+    overlayState.eraser = Boolean(s.eraser);
+    overlayState.pressure = s.pressure || 0;
+    overlayState.azimuth = s.azimuth || 0;
+    overlayState.altitude = s.altitude !== undefined ? s.altitude : Math.PI * 0.5;
+    overlayState.twist = s.twist || 0;
+    overlayState.isEllipse = isEllipticalMode;
+    overlayState.rx = rx;
+    overlayState.ry = ry;
+    overlayState.angleRad = angle;
+
+    const strokeColor = overlayState.eraser ? '#d92d20' : '#1d5fd6';
+    const fillColor = overlayState.eraser ? 'rgba(217, 45, 32, 0.14)' : 'rgba(29, 95, 214, 0.10)';
+    const lineW = Math.max(1.5, 1.5 * dpr);
+
+    overlayCtx.save();
+    overlayCtx.translate(s.x, s.y);
+    overlayCtx.rotate(angle);
+    overlayCtx.beginPath();
+    overlayCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    if (contact) {
+      overlayCtx.fillStyle = fillColor;
+      overlayCtx.fill();
+    }
+    overlayCtx.lineWidth = lineW;
+    overlayCtx.strokeStyle = strokeColor;
+    overlayCtx.stroke();
+
+    // Orientation tick for elliptical brushes + center tip dot (cursor hidden on Windows while touching)
+    if (isEllipticalMode) {
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(0, 0);
+      overlayCtx.lineTo(rx, 0);
+      overlayCtx.stroke();
+    }
+    overlayCtx.beginPath();
+    overlayCtx.arc(0, 0, Math.max(2, 2 * dpr), 0, Math.PI * 2);
+    overlayCtx.fillStyle = strokeColor;
+    overlayCtx.fill();
+    overlayCtx.restore();
+
+    const maxR = Math.ceil(Math.max(rx, ry) + lineW + 6);
+    const bx = Math.max(0, Math.floor(s.x - maxR));
+    const by = Math.max(0, Math.floor(s.y - maxR));
+    const bw = Math.min(overlayCanvas.width - bx, maxR * 2 + 2);
+    const bh = Math.min(overlayCanvas.height - by, maxR * 2 + 2);
+    lastOverlayBounds = { x: bx, y: by, w: Math.max(0, bw), h: Math.max(0, bh) };
+  }
+
+  function hideOverlay() {
+    clearOverlayRect();
+    overlayState.visible = false;
+  }
+
+  function pushPressurePoint(sample) {
+    // Only plot accepted non-touch pointers (pen & mouse); holds completely still when idle
+    if (sample.pointerType === 'touch') return;
+    pressureHistory.push({
+      p: Math.max(0, Math.min(1, sample.pressure || 0)),
+      eraser: Boolean(sample.eraser),
+      contact: Boolean(sample.contact || sample.pressure > 0 || (sample.buttons & 1) || (sample.buttons & 32))
+    });
+    if (pressureHistory.length > MAX_GRAPH_PTS) {
+      pressureHistory.shift();
+    }
+    dirtyGraph = true;
+  }
+
+  function renderPressureGraph() {
+    const w = graphCanvas.width;
+    const h = graphCanvas.height;
+    if (w <= 0 || h <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const padX = Math.round(4 * dpr);
+    const padY = Math.round(6 * dpr);
+    const plotW = Math.max(1, w - padX * 2);
+    const plotH = Math.max(1, h - padY * 2);
+
+    graphCtx.clearRect(0, 0, w, h);
+
+    // Subtle reference lines at 0.0, 0.5 (mouse trap line), and 1.0
+    graphCtx.strokeStyle = '#e2e8f0';
+    graphCtx.lineWidth = Math.max(1, dpr);
+    graphCtx.beginPath();
+    for (const frac of [0, 0.5, 1]) {
+      const y = Math.round(padY + (1 - frac) * plotH) + 0.5;
+      graphCtx.moveTo(padX, y);
+      graphCtx.lineTo(w - padX, y);
+    }
+    graphCtx.stroke();
+
+    const n = pressureHistory.length;
+    graphSamplesLabel.textContent = `${n} pts`;
+    if (n === 0) {
+      dirtyGraph = false;
+      return;
+    }
+
+    const stepX = plotW / Math.max(1, MAX_GRAPH_PTS - 1);
+    const startIdx = Math.max(0, n - MAX_GRAPH_PTS);
+    graphCtx.lineWidth = Math.max(1.5, 1.5 * dpr);
+
+    // Draw curve by sample index (fixed horizontal spacing per sample — independent of wall clock)
+    for (let i = startIdx + 1; i < n; i++) {
+      const prev = pressureHistory[i - 1];
+      const cur = pressureHistory[i];
+      const x0 = padX + (i - 1 - startIdx) * stepX;
+      const y0 = padY + (1 - prev.p) * plotH;
+      const x1 = padX + (i - startIdx) * stepX;
+      const y1 = padY + (1 - cur.p) * plotH;
+      graphCtx.strokeStyle = cur.eraser ? '#d92d20' : '#1d5fd6';
+      graphCtx.beginPath();
+      graphCtx.moveTo(x0, y0);
+      graphCtx.lineTo(x1, y1);
+      graphCtx.stroke();
+    }
+    if (n === 1) {
+      const only = pressureHistory[0];
+      graphCtx.fillStyle = only.eraser ? '#d92d20' : '#1d5fd6';
+      graphCtx.beginPath();
+      graphCtx.arc(padX, padY + (1 - only.p) * plotH, 2 * dpr, 0, Math.PI * 2);
+      graphCtx.fill();
+    }
+    dirtyGraph = false;
+    graphRenderCount += 1;
   }
 
   const input = I.createInputController(canvas, display, {
@@ -139,36 +323,40 @@
       const now = performance.now();
       if (list && list.length > 1) {
         for (let i = 0; i < list.length; i++) {
-          tracker.recordEvent(list[i], now, i === 0 ? list.length : 0);
+          const entry = tracker.recordEvent(list[i], now, i === 0 ? list.length : 0);
+          if (ev.type === 'pointermove' || ev.type === 'pointerdown' || ev.type === 'pointerup') {
+            pushPressurePoint(entry);
+          }
         }
       } else {
-        tracker.recordEvent(ev, now, count);
+        const entry = tracker.recordEvent(ev, now, count);
+        if (ev.type === 'pointermove' || ev.type === 'pointerdown' || ev.type === 'pointerup') {
+          pushPressurePoint(entry);
+        }
       }
       dirtyUI = true;
     },
     onStrokeStart: function (s) {
       if (brush) brush.begin(s);
-      setMarkerFromSample(s, true);
+      drawOverlayFromSample(s, true);
     },
     onStrokeMove: function (s) {
       if (brush) brush.move(s);
-      setMarkerFromSample(s, true);
+      drawOverlayFromSample(s, true);
     },
     onStrokeEnd: function (s) {
       if (brush) brush.end(s);
-      setMarkerFromSample(s, false);
+      drawOverlayFromSample(s, false);
     },
     onCancel: function () {
       if (brush) brush.cancel();
-      markerVisible = false;
-      updateMarkerVisual();
+      hideOverlay();
     },
     onHover: function (s) {
-      setMarkerFromSample(s, false);
+      drawOverlayFromSample(s, false);
     },
     onHoverEnd: function () {
-      markerVisible = false;
-      updateMarkerVisual();
+      hideOverlay();
     },
     onBatchDone: function () {
       if (layers) display.presentDirty(layers);
@@ -191,10 +379,12 @@
   function clearAll() {
     clearCanvasOnly();
     tracker.reset();
-    markerVisible = false;
-    updateMarkerVisual();
+    pressureHistory.length = 0;
+    hideOverlay();
     dirtyUI = true;
+    dirtyGraph = true;
     renderUI(performance.now());
+    renderPressureGraph();
   }
 
   clearBtn.addEventListener('click', clearCanvasOnly);
@@ -203,6 +393,7 @@
     const rateInfo = tracker.getSamplesPerSec(now);
     const latest = tracker.state.latest;
     const summary = tracker.getSummary();
+    updateRotationNotice();
 
     if (!latest) {
       statusLine.textContent = 'No input yet';
@@ -214,6 +405,7 @@
       elTwist.textContent = '—';
       elButtons.textContent = '—';
       elEraser.textContent = 'no';
+      elEraser.classList.remove('eraser-active');
       elRate.textContent = 'no new samples';
       elDiagSummary.textContent = 'Status: No input yet';
       elDiagCounts.textContent = 'Hover: 0 · Contact: 0 · Pressure levels: 0';
@@ -245,6 +437,7 @@
       : `${Math.round(latest.twist)}° (none seen)`;
     elButtons.textContent = U.decodeButtons(latest.buttons, latest.pointerType);
     elEraser.textContent = latest.eraser ? 'yes' : 'no';
+    elEraser.classList.toggle('eraser-active', latest.eraser);
     elRate.textContent = rateInfo.stale ? 'no new samples' : `${rateInfo.rate}/s`;
 
     elDiagSummary.textContent = `Status: ${summary.penStatus}`;
@@ -252,7 +445,7 @@
     elDiagCaps.textContent = `Tilt: ${summary.tiltSeen ? 'yes' : 'no'} · Twist: ${summary.twistNonZeroSeen ? 'yes' : 'none'} · Barrel: ${summary.barrelSeen ? 'yes' : 'no'} · Eraser: ${summary.eraserSeen ? 'yes' : 'no'}`;
 
     const lines = [];
-    const maxShow = Math.min(tracker.state.log.length, 30);
+    const maxShow = Math.min(tracker.state.log.length, 28);
     for (let i = 0; i < maxShow; i++) {
       const e = tracker.state.log[i];
       lines.push(`${e.type.padEnd(11)} ${e.pointerType.padEnd(5)} (${e.clientX.toFixed(1)},${e.clientY.toFixed(1)}) p=${e.pressure.toFixed(3)} b=${e.buttons} t=${Math.round(e.tiltX)},${Math.round(e.tiltY)} tw=${Math.round(e.twist)}`);
@@ -261,7 +454,6 @@
     dirtyUI = false;
   }
 
-  // Frame loop: measures frame pacing (always from rAF, per Performance guide) + updates DOM readouts <= 1/frame
   let lastRaf = 0;
   let lastRateTick = 0;
   function frameLoop(now) {
@@ -273,11 +465,13 @@
       renderUI(now);
       lastRateTick = now;
     }
+    if (dirtyGraph && graphDirtyRectInitialized) {
+      renderPressureGraph();
+    }
     requestAnimationFrame(frameLoop);
   }
   requestAnimationFrame(frameLoop);
 
-  // Startup E3 helper: checks whether any ink pixel exists in paint or stroke layer
   global.__penAppHasInk = function () {
     if (!layers) return false;
     const p = layers.paint.data;
@@ -290,6 +484,7 @@
 
   global.__prepareD4Checkerboard = function () {
     if (!layers) return null;
+    hideOverlay();
     const pData = layers.paint.data;
     const w = layers.width;
     const h = layers.height;
@@ -322,7 +517,6 @@
       layers.paint.stampRoundDab(100, 100, 20, i % 2 === 0 ? black : white, 'copy');
       display.presentRect(layers, { x: 68, y: 68, w: 64, h: 64 });
     }
-
     for (let i = 0; i < n; i++) {
       const now = await new Promise(r => requestAnimationFrame(r));
       if (prev > 0) rafDeltas.push(now - prev);
@@ -332,26 +526,58 @@
       display.presentRect(layers, { x: 68, y: 68, w: 64, h: 64 });
       presentTimes.push(performance.now() - t0);
     }
-
     presentTimes.sort((a, b) => a - b);
-    const median = presentTimes[Math.floor(presentTimes.length / 2)];
-    const p95 = presentTimes[Math.min(presentTimes.length - 1, Math.floor(presentTimes.length * 0.95))];
-    const dropped = rafDeltas.filter(ms => ms > 22).length;
     const attrs = display.getContextAttributes();
     return {
       dpr: window.devicePixelRatio,
       canvasWidth: canvas.width,
       canvasHeight: canvas.height,
-      medianMs: median,
-      p95Ms: p95,
-      droppedFrames: dropped,
+      medianMs: presentTimes[Math.floor(presentTimes.length / 2)],
+      p95Ms: presentTimes[Math.min(presentTimes.length - 1, Math.floor(presentTimes.length * 0.95))],
+      droppedFrames: rafDeltas.filter(ms => ms > 22).length,
       totalFrames: rafDeltas.length,
       desynchronized: Boolean(attrs.desynchronized),
       willReadFrequently: Boolean(attrs.willReadFrequently)
     };
   };
 
-  // Perf recording controls for CDP fast-stroke & 10-second run
+  // PF4 helper: 200 updates of a large rotated ellipse outline on overlayCanvas + verify drawing canvas untouched
+  global.__measurePF4 = function () {
+    if (!layers) return null;
+    brushSelect.value = 'tilt-amount';
+    applyBrushMode('tilt-amount');
+    layers.consumeDirty();
+    const cx = canvas.width * 0.5;
+    const cy = canvas.height * 0.5;
+    // Warm up
+    for (let i = 0; i < 10; i++) {
+      drawOverlayFromSample({ x: cx + i, y: cy, pressure: 0.6, azimuth: i * 0.1, altitude: 0.2, twist: 0, eraser: false }, false);
+    }
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) {
+      drawOverlayFromSample({
+        x: cx + Math.cos(i * 0.1) * 120,
+        y: cy + Math.sin(i * 0.1) * 80,
+        pressure: 0.7,
+        azimuth: i * 0.08,
+        altitude: 0.25,
+        twist: 0,
+        eraser: false
+      }, false);
+    }
+    const totalMs = performance.now() - t0;
+    const drawDirty = layers.dirtyRect;
+    hideOverlay();
+    return {
+      dpr: window.devicePixelRatio,
+      canvasWidth: canvas.width,
+      canvasHeight: canvas.height,
+      totalMs: totalMs,
+      avgMs: totalMs / 200,
+      drawDirtyNull: drawDirty === null
+    };
+  };
+
   global.__perfControl = {
     start: function (mode) {
       if (mode) {
@@ -400,7 +626,13 @@
     tracker,
     area,
     canvas,
-    marker,
+    overlayCanvas,
+    overlayCtx,
+    overlayState,
+    graphCanvas,
+    pressureHistory,
+    getGraphRenderCount: function () { return graphRenderCount; },
+    rotationNotice,
     display,
     input,
     getLayers: function () { return layers; },
@@ -409,7 +641,7 @@
     setBrushSizePx: function (px) { customBrushSizePx = px; applyBrushMode(brushSelect.value); },
     clearCanvasOnly,
     clear: clearAll,
-    renderNow: function () { renderUI(performance.now()); }
+    renderNow: function () { renderUI(performance.now()); renderPressureGraph(); }
   };
   global.__penAppReady = true;
 })(window);

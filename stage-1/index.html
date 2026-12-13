@@ -67,6 +67,15 @@
       cursor: pointer;
     }
     .top-bar button:hover { background: #f3f6fa; }
+    #rotation-notice {
+      display: none;
+      font-size: 0.78rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: #fff5df;
+      color: #8a5600;
+      border: 1px solid #f0d599;
+    }
     #status-line {
       margin-left: auto;
       font-size: 0.86rem;
@@ -77,7 +86,7 @@
     }
     .workspace {
       display: grid;
-      grid-template-columns: 1fr 290px;
+      grid-template-columns: 1fr 296px;
       min-height: 0;
       min-width: 0;
     }
@@ -96,27 +105,13 @@
       touch-action: none;
       cursor: crosshair;
     }
-    #pen-marker {
+    #overlay-canvas {
       position: absolute;
-      left: 0;
-      top: 0;
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       pointer-events: none;
-      display: none;
-      transform: translate(-50%, -50%);
-      border: 2px solid var(--accent);
-      background: transparent;
-      will-change: transform, width, height;
-    }
-    #pen-marker.contact {
-      border-color: var(--accent);
-      background: rgba(29, 95, 214, 0.25);
-    }
-    #pen-marker.eraser {
-      border-color: var(--eraser);
-      background: rgba(217, 45, 32, 0.25);
+      display: block;
     }
     .sidebar {
       display: flex;
@@ -124,8 +119,9 @@
       background: var(--panel);
       min-height: 0;
       overflow-y: auto;
+      scrollbar-gutter: stable;
       padding: 12px 14px;
-      gap: 12px;
+      gap: 11px;
       font-size: 0.84rem;
     }
     .panel-section {
@@ -134,7 +130,7 @@
     }
     .panel-section:last-child { border-bottom: none; padding-bottom: 0; }
     .panel-title {
-      margin: 0 0 8px;
+      margin: 0 0 7px;
       font-size: 0.74rem;
       font-weight: 700;
       letter-spacing: 0.06em;
@@ -156,9 +152,13 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .ro-val.eraser-active {
+      color: var(--eraser);
+      font-weight: 700;
+    }
     .ro-note {
       grid-column: 1 / -1;
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       color: var(--muted);
       line-height: 1.3;
       margin-bottom: 2px;
@@ -173,18 +173,38 @@
       font-size: 0.76rem;
       line-height: 1.35;
     }
+    .graph-wrap {
+      width: 100%;
+      height: 92px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fbfcfe;
+      overflow: hidden;
+    }
+    #pressure-graph {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .graph-caption {
+      margin-top: 4px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
     .summary-list {
       margin: 0;
       padding: 0;
       list-style: none;
       display: grid;
       gap: 3px;
-      font-size: 0.78rem;
+      font-size: 0.77rem;
     }
     .event-log {
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-      font-size: 0.72rem;
-      max-height: 110px;
+      font-size: 0.71rem;
+      height: 96px;
       overflow-y: auto;
       background: #f8fafc;
       border: 1px solid var(--border);
@@ -192,17 +212,6 @@
       padding: 6px;
       margin: 6px 0 0;
       white-space: pre;
-    }
-    .graph-placeholder {
-      height: 82px;
-      border: 1px dashed var(--border);
-      border-radius: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--muted);
-      font-size: 0.78rem;
-      background: #fafbfd;
     }
     #selftest-overlay {
       position: fixed;
@@ -230,19 +239,20 @@
         <select id="brush-select">
           <option value="width" selected>Width</option>
           <option value="opacity">Opacity</option>
-          <option value="tilt-direction" disabled>Tilt direction (Step 4)</option>
-          <option value="tilt-amount" disabled>Tilt amount (Step 4)</option>
-          <option value="rotation" disabled>Rotation (Step 4)</option>
+          <option value="tilt-direction">Tilt direction</option>
+          <option value="tilt-amount">Tilt amount</option>
+          <option value="rotation">Rotation</option>
         </select>
       </label>
       <button id="clear-btn" type="button">Clear</button>
+      <span id="rotation-notice">No barrel rotation received yet (most pens do not report twist)</span>
       <span id="status-line" data-testid="status-line">No input yet</span>
     </header>
 
     <div class="workspace">
       <main id="pen-area" class="stage-area" data-testid="pen-area" aria-label="Drawing area">
         <canvas id="draw-canvas" data-testid="draw-canvas"></canvas>
-        <div id="pen-marker" data-testid="pen-marker"></div>
+        <canvas id="overlay-canvas" data-testid="overlay-canvas"></canvas>
       </main>
 
       <aside class="sidebar">
@@ -266,7 +276,13 @@
 
         <section class="panel-section">
           <h2 class="panel-title">Pressure (recent)</h2>
-          <div class="graph-placeholder">Live pressure graph added in Step 4</div>
+          <div class="graph-wrap">
+            <canvas id="pressure-graph" data-testid="pressure-graph"></canvas>
+          </div>
+          <div class="graph-caption">
+            <span>Plotted by sample (holds still when idle)</span>
+            <span id="graph-samples">0 pts</span>
+          </div>
         </section>
 
         <section class="panel-section">

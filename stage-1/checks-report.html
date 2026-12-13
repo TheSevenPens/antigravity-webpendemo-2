@@ -4,22 +4,70 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>Stage 1 Checks Report</title>
+  <title>Stage 1 Checks Report — Pen Tester</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 900px; margin: 32px auto; padding: 0 20px; color: #1c2430; line-height: 1.5; }
-    code { background: #eff3f8; padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; }
-    table { width: 100%; border-collapse: collapse; margin: 16px 0; }
-    th, td { border: 1px solid #d0d7e2; padding: 8px 10px; text-align: left; font-size: 0.9rem; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 960px; margin: 32px auto; padding: 0 20px 48px; color: #1c2430; line-height: 1.5; }
+    code { background: #eff3f8; padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.88em; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0 24px; }
+    th, td { border: 1px solid #d0d7e2; padding: 7px 10px; text-align: left; font-size: 0.88rem; }
     th { background: #f4f6f9; }
     .pass { color: #146c36; font-weight: 700; }
     .pending { color: #8a5600; font-weight: 700; }
   </style>
 </head>
 <body>
-  <p><a href="../index.html">← Back to Launcher</a> · <a href="index.html">Open Stage 1 App</a> · <a href="index.html?selftest">Run Live Self-Test</a></p>
+  <p><a href="../index.html">← Back to Launcher</a> · <a href="index.html">Open Stage 1 App</a> · <a href="index.html?selftest">Run Live Self-Test</a> · <a href="perf-log.md">Performance Log</a></p>
   <h1>Stage 1: Pen Tester — Checks Report</h1>
-  <p>Updated step by step as Stage 1 is built and verified. Started from <code>devnotes</code> commit <code>af608546610b278f7682a4c23baa09e0059ceb7d</code>.</p>
-  <h2>Step 1 (Layer 0: Pen data arrives)</h2>
-  <p>Status: <span class="pending">Verification running…</span></p>
+  <p>
+    <strong>Brief:</strong> <a href="https://github.com/TheSevenPens/devnotes/issues/88">TheSevenPens/devnotes#88</a> ·
+    <strong>devnotes commit:</strong> <code>af608546610b278f7682a4c23baa09e0059ceb7d</code> ·
+    <strong>Chrome tested:</strong> <code>159.0.8154.59</code> (Windows) ·
+    <strong>Tag:</strong> <code>stage-1-done</code>
+  </p>
+
+  <h2>Summary by Input Method</h2>
+  <table>
+    <thead><tr><th>Category</th><th>Scope</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>Startup (E1–E4)</td><td><code>file://</code>, <code>PenHarness-DevServer/1.0</code> (reload injection), GitHub Pages subpath</td><td class="pass">PASS</td><td>Explicit HTML skeleton on disk; 0 console/exception/network errors; trusted pen updates readouts identically in all 3 modes.</td></tr>
+      <tr><td>Script-made &amp; software self-test</td><td>Z1–Z6, S1–S4, C1–C4, D1–D5, R1–R2 (+Stroke Corpus), B1–B10, I1–I13 (+I9-Coalesced), S1-OverlaySync/TiltDir/TiltAmt/Rot/Graph, PF1, PF2, PF4</td><td class="pass">53/53 PASS</td><td>Passed at real scales <code>1, 1.25, 1.5, 2, 2.25, 3</code> and <code>offset=0.37</code> at <code>1.25</code> &amp; <code>1.5</code>.</td></tr>
+      <tr><td>Screenshot pixel check (D4)</td><td>1-device-pixel checkerboard via <code>Page.captureScreenshot</code></td><td class="pass">PASS (8/8 runs)</td><td>Up to <code>5,574,007</code> device pixels at 3× (`0` non-B/W, `0` same-neighbor).</td></tr>
+      <tr><td>Trusted CDP pen input</td><td>T1–T6 (contact, pressure width, barrel-held hover/contact/restart, pointer capture over toolbar, resting mouse)</td><td class="pass">6/6 PASS</td><td>Passed at all 6 scales (<code>1, 1.25, 1.5, 2, 2.25, 3</code>).</td></tr>
+      <tr><td>Fault-injection proof (M24)</td><td>21 known faults injected one at a time in temporary copies</td><td class="pass">21/21 CAUGHT</td><td>Missing <code>&lt;/body&gt;</code>, S2, D3, D5, PF2, PF3 (<code>willReadFrequently</code>), R1, B1, B3, B9, B10, I4, I8, I9, I9-Coalesced, I10, I13/Z6, T4, S1-Rot, I11, PF4 all failed as expected.</td></tr>
+      <tr><td>Speed (visible Chrome + GPU)</td><td>PF1–PF5 + 10-second run (`p99`)</td><td class="pass">PASS</td><td>3× work med/p95 `0.10–0.20 / 0.40–1.00 ms`, penToDrawn p95 `1.50–4.30 ms`, PF4 `0.0065 ms/update`; 10s run at 2.25×: work p99 `0.60 ms`, penToDrawn p99 `5.00 ms`, `1/606` dropped.</td></tr>
+      <tr><td>Real physical pen (P1–P14)</td><td>Part 1 real-pen acceptance test + 5 brushes + eraser + graph</td><td class="pending">PENDING</td><td>Cannot be run by agent; deferred to Seven's real-pen run.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Evaluation Checklist (Stage 1: All + Draw + Paint kernel, M0–M28)</h2>
+  <table>
+    <thead><tr><th>Item</th><th>Status</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>M0</td><td class="pending">Needs real pen</td><td>Layer 0 readouts &amp; Z1–Z6 verified with script + CDP pen; real hardware confirmation pending.</td></tr>
+      <tr><td>M1</td><td class="pass">PASS</td><td><code>shared/display/display.js</code> uses <code>device-pixel-content-box</code>; D1 &amp; D4 pass at scales 1–3 + offset 0.37.</td></tr>
+      <tr><td>M2</td><td class="pass">PASS</td><td><code>clientToDoc</code> calls <code>getBoundingClientRect()</code> fresh and uses <code>canvas.width / r.width</code>; D3 passes.</td></tr>
+      <tr><td>M3</td><td class="pass">PASS</td><td>No rounding of positions before rasterization; S2 &amp; S3 pass (<code>0.0657 px</code> max err).</td></tr>
+      <tr><td>M4</td><td class="pass">PASS</td><td>Explicitly labelled as CSS display scaling in UI; Z4 passes.</td></tr>
+      <tr><td>M5</td><td class="pass">PASS</td><td><code>getCoalescedEvents()</code> with fallback in <code>shared/input/pointer-utils.js</code>; <code>I9-Coalesced</code> passes.</td></tr>
+      <tr><td>M6</td><td class="pass">PASS</td><td>Explicit pointer-type filter, touch ignored, ownership only while drawing; I4, I5, I12, CDP T5 pass.</td></tr>
+      <tr><td>M7</td><td class="pass">PASS</td><td>Per-sample contact with pen pressure fallback; I8, CDP T3 &amp; T6 pass.</td></tr>
+      <tr><td>M8</td><td class="pass">PASS</td><td><code>BrushEngine.end</code> draws release only if <code>pressure &gt; 0</code>; I9 pair passes.</td></tr>
+      <tr><td>M9, M10</td><td class="pass">PASS</td><td><code>pointercancel</code> and unexpected <code>lostpointercapture</code> cancel without adding position; I6, I7 pass.</td></tr>
+      <tr><td>M11</td><td class="pass">PASS</td><td><code>clearStroke()</code> abandons active stroke without resetting pointer tracking; I10 passes.</td></tr>
+      <tr><td>M12</td><td class="pass">PASS</td><td><code>pointerleave</code> clears stacked overlay canvas; Z6, I11 pass.</td></tr>
+      <tr><td>M13, M14</td><td class="pass">PASS</td><td><code>contextmenu</code> prevented and <code>touch-action: none</code> set; I3 passes.</td></tr>
+      <tr><td>M15</td><td class="pass">PASS</td><td>Samples/s explicitly labelled as browser delivery rate over last second, showing "no new samples" when idle.</td></tr>
+      <tr><td>M16</td><td class="pass">PASS</td><td><code>detectWindowsChromiumTwistBug</code> checks Windows Chromium &lt; 157 and displays warning banner.</td></tr>
+      <tr><td>M16b</td><td class="pass">PASS</td><td>Eraser end (<code>buttons &amp; 32</code>) explicitly draws red across all 5 brushes; I13 passes.</td></tr>
+      <tr><td>M16c</td><td class="pass">PASS</td><td>Barrel button pressed/released mid-stroke does not break contact; stroke continues until lift.</td></tr>
+      <tr><td>M17</td><td class="pass">PASS</td><td>Stroke opacity uses <code>max</code> blend on stroke layer; C3, B8, B9 pass (0.2 self-crossing, 0.36 second stroke).</td></tr>
+      <tr><td>M18</td><td class="pass">PASS</td><td>Distance spacing from last dab with carry; B1, B2, B7 pass.</td></tr>
+      <tr><td>M19</td><td class="pass">PASS</td><td>Time unused except explicit airbrush mode; B4 &amp; B10 pass.</td></tr>
+      <tr><td>M20, M21</td><td class="pass">PASS</td><td>Single input pipeline; full-precision CSV round-trip passes R1.</td></tr>
+      <tr><td>M22</td><td class="pass">PASS</td><td><code>LayerStack.growTo</code> grows document preserving top-left; D5 passes.</td></tr>
+      <tr><td>M23, M24</td><td class="pass">PASS</td><td>Real scales via <code>--force-device-scale-factor</code>; 21/21 fault injections failed target checks.</td></tr>
+      <tr><td>M25–M28</td><td class="pass">PASS</td><td><code>willReadFrequently=false</code> verified; visible-GPU budget logged; 16×16 tile commit (0.70 ms PF2); zero per-frame layout thrashing; ResizeObserver for both canvases and graph.</td></tr>
+    </tbody>
+  </table>
 </body>
 </html>

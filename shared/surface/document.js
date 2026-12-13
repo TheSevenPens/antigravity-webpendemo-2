@@ -195,15 +195,30 @@
     return rect;
   };
 
+  // Precomputed seamless 256x256 document-fixed paper grain LUT in [0, 1] (zero trig in hot pixel loops!)
+  const GRAIN_SIZE = 256;
+  const GRAIN_MASK = GRAIN_SIZE - 1;
+  const GRAIN_LUT = (function buildGrainLut() {
+    const lut = new Float32Array(GRAIN_SIZE * GRAIN_SIZE);
+    const tau = Math.PI * 2 / GRAIN_SIZE;
+    for (let py = 0; py < GRAIN_SIZE; py++) {
+      const row = py * GRAIN_SIZE;
+      for (let px = 0; px < GRAIN_SIZE; px++) {
+        let h = Math.imul(px, 374761393) ^ Math.imul(py, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        const fine = ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+        // Seamless 256-periodic multi-frequency waves matching paper tooth frequency
+        const coarse = 0.5 + 0.25 * Math.sin((px * 18 + py * 9) * tau) + 0.25 * Math.cos((py * 21 - px * 8) * tau);
+        lut[row + px] = 0.65 * fine + 0.35 * coarse;
+      }
+    }
+    return lut;
+  })();
+
   // Document-fixed deterministic paper grain in [1-grain, 1] (Part 2, 4-brushes-and-tools.md)
   function sampleDocGrain(px, py, grainStrength) {
     if (grainStrength <= 0) return 1;
-    // Multi-frequency deterministic spatial hash tied strictly to integer document coords
-    let h = Math.imul(px | 0, 374761393) ^ Math.imul(py | 0, 668265263);
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    const fine = ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-    const coarse = 0.5 + 0.25 * Math.sin(px * 0.45 + py * 0.23) + 0.25 * Math.cos(py * 0.52 - px * 0.19);
-    const paper = 0.65 * fine + 0.35 * coarse;
+    const paper = GRAIN_LUT[((py & GRAIN_MASK) << 8) | (px & GRAIN_MASK)];
     return (1 - grainStrength) + grainStrength * paper;
   }
 
@@ -211,6 +226,8 @@
     if (rx <= 0 || ry <= 0 || dabAlpha <= 0) return null;
     const cosA = Math.cos(angleRad || 0);
     const sinA = Math.sin(angleRad || 0);
+    const outerRx = rx + 1;
+    const outerRy = ry + 1;
     const halfW = Math.hypot((rx + 0.5) * cosA, (ry + 0.5) * sinA) + 1;
     const halfH = Math.hypot((rx + 0.5) * sinA, (ry + 0.5) * cosA) + 1;
     const minX = Math.max(0, Math.floor(cx - halfW));
@@ -221,30 +238,67 @@
 
     const invRx2 = 1 / (rx * rx);
     const invRy2 = 1 / (ry * ry);
-    const invOuterRx2 = 1 / ((rx + 1) * (rx + 1));
-    const invOuterRy2 = 1 / ((ry + 1) * (ry + 1));
+    const invOuterRx2 = 1 / (outerRx * outerRx);
+    const invOuterRy2 = 1 / (outerRy * outerRy);
+    // Strict interior ellipse: pixels inside this have cov === 1 without needing sqrt/gradient!
+    const hasInner = rx > 1.5 && ry > 1.5;
+    const invInnerRx2 = hasInner ? 1 / ((rx - 1) * (rx - 1)) : 0;
+    const invInnerRy2 = hasInner ? 1 / ((ry - 1) * (ry - 1)) : 0;
+
+    // Quadratic coefficients of outer ellipse A*dx^2 + B*dx*dy + C*dy^2 <= 1.02 for exact per-row X span
+    const cos2 = cosA * cosA;
+    const sin2 = sinA * sinA;
+    const qA = cos2 * invOuterRx2 + sin2 * invOuterRy2;
+    const qB = 2 * cosA * sinA * (invOuterRx2 - invOuterRy2);
+    const qC = sin2 * invOuterRx2 + cos2 * invOuterRy2;
+    const inv2A = 0.5 / qA;
+
     const mask = this.strokeMask;
     const w = this.width;
     const isFlow = this.strokeBlend === 'flow';
-    const gStr = grainStrength || 0;
+    const gStr = grainStrength > 0 ? grainStrength : 0;
+    const gBase = 1 - gStr;
+    const lut = GRAIN_LUT;
 
     for (let py = minY; py < maxY; py++) {
       const dy = (py + 0.5) - cy;
+      // Solve qA*dx^2 + (qB*dy)*dx + (qC*dy^2 - 1.02) <= 0 to skip empty bounding-box corners
+      const bTerm = qB * dy;
+      const disc = bTerm * bTerm - 4 * qA * (qC * dy * dy - 1.02);
+      if (disc < 0) continue;
+      const sqrtDisc = Math.sqrt(disc);
+      const dxLo = (-bTerm - sqrtDisc) * inv2A;
+      const dxHi = (-bTerm + sqrtDisc) * inv2A;
+      let rowMinX = Math.floor(cx + dxLo - 0.5);
+      let rowMaxX = Math.ceil(cx + dxHi + 0.5);
+      if (rowMinX < minX) rowMinX = minX;
+      if (rowMaxX > maxX) rowMaxX = maxX;
+      if (rowMaxX <= rowMinX) continue;
+
       const dySin = dy * sinA;
       const dyCos = dy * cosA;
       const rowBase = py * w;
-      for (let px = minX; px < maxX; px++) {
-        const dx = (px + 0.5) - cx;
-        const u = dx * cosA + dySin;
-        const v = -dx * sinA + dyCos;
-        const u2 = u * u, v2 = v * v;
-        if (u2 * invOuterRx2 + v2 * invOuterRy2 > 1.02) continue;
-        const f = u2 * invRx2 + v2 * invRy2 - 1;
-        const g = Math.hypot(2 * u * invRx2, 2 * v * invRy2);
-        let cov = g === 0 ? 1 : clamp01(0.5 - f / g);
-        if (cov <= 0) continue;
-        if (gStr > 0) cov *= sampleDocGrain(px, py, gStr);
-        const c = cov * dabAlpha;
+      const lutRow = (py & GRAIN_MASK) << 8;
+      let dx = (rowMinX + 0.5) - cx;
+      let u = dx * cosA + dySin;
+      let v = -dx * sinA + dyCos;
+
+      for (let px = rowMinX; px < rowMaxX; px++, u += cosA, v -= sinA) {
+        const u2 = u * u;
+        const v2 = v * v;
+        let cov;
+        if (hasInner && u2 * invInnerRx2 + v2 * invInnerRy2 <= 1) {
+          cov = 1;
+        } else {
+          if (u2 * invOuterRx2 + v2 * invOuterRy2 > 1.02) continue;
+          const f = u2 * invRx2 + v2 * invRy2 - 1;
+          const gx = 2 * u * invRx2;
+          const gy = 2 * v * invRy2;
+          const g = Math.sqrt(gx * gx + gy * gy);
+          cov = g === 0 ? 1 : clamp01(0.5 - f / g);
+          if (cov <= 0) continue;
+        }
+        const c = (gStr > 0 ? cov * (gBase + gStr * lut[lutRow | (px & GRAIN_MASK)]) : cov) * dabAlpha;
         const idx = rowBase + px;
         if (isFlow) mask[idx] = mask[idx] + c * (1 - mask[idx]);
         else if (c > mask[idx]) mask[idx] = c;
@@ -385,6 +439,18 @@
     const paperA = withPaper ? 1 : 0;
     const inv255 = 1 / 255;
 
+    const visCount = visLayers.length;
+    const visPixels = new Array(visCount);
+    const visOpacity = new Float64Array(visCount);
+    const visAlphaLock = new Uint8Array(visCount);
+    let activeVisIdx = -1;
+    for (let i = 0; i < visCount; i++) {
+      visPixels[i] = visLayers[i].pixels;
+      visOpacity[i] = visLayers[i].opacity;
+      visAlphaLock[i] = visLayers[i].alphaLock ? 1 : 0;
+      if (visLayers[i].id === activeId) activeVisIdx = i;
+    }
+
     for (let row = 0; row < r.h; row++) {
       const y = r.y + row;
       let mBase = y * docW + r.x;
@@ -393,42 +459,55 @@
         let rr = paperR, rg = paperG, rb = paperB, ra = paperA;
         const pOff = mBase * 4;
 
-        for (let li = 0; li < visLayers.length; li++) {
-          const lay = visLayers[li];
-          const lp = lay.pixels;
-          let lr = lp[pOff] * inv255;
-          let lg = lp[pOff + 1] * inv255;
-          let lb = lp[pOff + 2] * inv255;
-          let la = lp[pOff + 3] * inv255;
+        for (let li = 0; li < visCount; li++) {
+          const lp = visPixels[li];
+          const laByte = lp[pOff + 3];
+          if (li !== activeVisIdx) {
+            if (laByte === 0) continue;
+            const lop = visOpacity[li];
+            const la = laByte * inv255;
+            const effA = la * lop;
+            const invL = 1 - effA;
+            rr = lp[pOff] * inv255 * lop + rr * invL;
+            rg = lp[pOff + 1] * inv255 * lop + rg * invL;
+            rb = lp[pOff + 2] * inv255 * lop + rb * invL;
+            ra = effA + ra * invL;
+            continue;
+          }
 
-          if (lay.id === activeId) {
-            const cov = mask[mBase];
-            if (cov > 0) {
-              const sa = cov * sOp;
-              if (sErase) {
-                if (!lay.alphaLock) {
-                  const inv = 1 - sa;
-                  lr *= inv; lg *= inv; lb *= inv; la *= inv;
-                }
-              } else if (lay.alphaLock) {
-                if (la > 0) {
-                  const inv = 1 - sa;
-                  lr = sr * sa * la + lr * inv;
-                  lg = sg * sa * la + lg * inv;
-                  lb = sb * sa * la + lb * inv;
-                }
-              } else {
+          const cov = mask[mBase];
+          if (laByte === 0 && cov === 0) continue;
+
+          let lr = laByte === 0 ? 0 : lp[pOff] * inv255;
+          let lg = laByte === 0 ? 0 : lp[pOff + 1] * inv255;
+          let lb = laByte === 0 ? 0 : lp[pOff + 2] * inv255;
+          let la = laByte * inv255;
+
+          if (cov > 0) {
+            const sa = cov * sOp;
+            if (sErase) {
+              if (!visAlphaLock[li]) {
                 const inv = 1 - sa;
-                lr = sr * sa + lr * inv;
-                lg = sg * sa + lg * inv;
-                lb = sb * sa + lb * inv;
-                la = sa + la * inv;
+                lr *= inv; lg *= inv; lb *= inv; la *= inv;
               }
+            } else if (visAlphaLock[li]) {
+              if (la > 0) {
+                const inv = 1 - sa;
+                lr = sr * sa * la + lr * inv;
+                lg = sg * sa * la + lg * inv;
+                lb = sb * sa * la + lb * inv;
+              }
+            } else {
+              const inv = 1 - sa;
+              lr = sr * sa + lr * inv;
+              lg = sg * sa + lg * inv;
+              lb = sb * sa + lb * inv;
+              la = sa + la * inv;
             }
           }
 
           if (la === 0) continue;
-          const lop = lay.opacity;
+          const lop = visOpacity[li];
           const effA = la * lop;
           const invL = 1 - effA;
           rr = lr * lop + rr * invL;
@@ -438,18 +517,19 @@
         }
 
         if (ra >= 0.9999) {
-          dst[dOff] = Math.round(clamp01(rr) * 255);
-          dst[dOff + 1] = Math.round(clamp01(rg) * 255);
-          dst[dOff + 2] = Math.round(clamp01(rb) * 255);
+          dst[dOff] = rr <= 0 ? 0 : rr >= 1 ? 255 : (rr * 255 + 0.5) | 0;
+          dst[dOff + 1] = rg <= 0 ? 0 : rg >= 1 ? 255 : (rg * 255 + 0.5) | 0;
+          dst[dOff + 2] = rb <= 0 ? 0 : rb >= 1 ? 255 : (rb * 255 + 0.5) | 0;
           dst[dOff + 3] = 255;
         } else if (ra <= 0) {
           dst[dOff] = 0; dst[dOff + 1] = 0; dst[dOff + 2] = 0; dst[dOff + 3] = 0;
         } else {
-          const invA = 1 / ra;
-          dst[dOff] = Math.round(clamp01(rr * invA) * 255);
-          dst[dOff + 1] = Math.round(clamp01(rg * invA) * 255);
-          dst[dOff + 2] = Math.round(clamp01(rb * invA) * 255);
-          dst[dOff + 3] = Math.round(clamp01(ra) * 255);
+          const invA = 255 / ra;
+          const cr = rr * invA, cg = rg * invA, cb = rb * invA;
+          dst[dOff] = cr <= 0 ? 0 : cr >= 255 ? 255 : (cr + 0.5) | 0;
+          dst[dOff + 1] = cg <= 0 ? 0 : cg >= 255 ? 255 : (cg + 0.5) | 0;
+          dst[dOff + 2] = cb <= 0 ? 0 : cb >= 255 ? 255 : (cb + 0.5) | 0;
+          dst[dOff + 3] = ra >= 1 ? 255 : (ra * 255 + 0.5) | 0;
         }
       }
     }

@@ -138,6 +138,8 @@
   let suppressPaintUntilUp = false;
   let lastPanViewX = 0, lastPanViewY = 0;
   let lastOverlayBounds = null;
+  let pendingOverlayPos = null;
+  let pendingCurveDotRedraw = false;
 
   function activeBrushConfig() {
     return brushConfigs[currentBrushId];
@@ -1042,6 +1044,7 @@
   }
 
   function clearOverlay() {
+    pendingOverlayPos = null;
     if (lastOverlayBounds) {
       overlayCtx.clearRect(lastOverlayBounds.x, lastOverlayBounds.y, lastOverlayBounds.w, lastOverlayBounds.h);
       lastOverlayBounds = null;
@@ -1102,8 +1105,8 @@
       const pt = engine.move(s);
       if (pt) { lastLiveRawP = pt.smoothedPressure; lastLiveCurvedP = pt.curvedPressure; }
     }
-    drawOverlayAtView(s.vx, s.vy);
-    if (bsBackdrop.classList.contains('open')) renderCurveEditor();
+    pendingOverlayPos = { x: s.vx, y: s.vy };
+    if (bsBackdrop.classList.contains('open')) pendingCurveDotRedraw = true;
     return true;
   }
 
@@ -1135,7 +1138,6 @@
     }
     if (handlePaintSample(ev, true, false)) {
       activePointerId = ev.pointerId; activeMode = 'paint';
-      flushDirtyDocument();
     }
   }
 
@@ -1175,10 +1177,12 @@
         }
       } else {
         const vp = display.clientToDoc(s.clientX, s.clientY);
-        drawOverlayAtView(vp.x, vp.y);
+        pendingOverlayPos = { x: vp.x, y: vp.y };
       }
     }
-    flushDirtyDocument();
+    // Note: doc.dirtyRect is flushed once per animation frame in rafTick (preventing 200Hz syncToCanvas backlog).
+    // If contact ended via a move sample (buttons dropped to 0), commit flushed synchronously above.
+    if (activeMode === null && doc.dirtyRect) flushDirtyDocument();
   }
 
   function onPointerUp(ev) {
@@ -1211,10 +1215,19 @@
     renderViewFull(); updateViewControls();
   }, { passive: false });
 
-  // Live airbrush animation-frame clock (sprays even while pen holds still — T1, M36)
+  // Animation-frame loop: airbrush clock (T1, M36) + coalesced once-per-frame document flush & cursor overlay
   function rafTick(now) {
     if (engine.active && engine.config && engine.config.id === 'airbrush') {
-      if (engine.advanceAirbrushClock(now) > 0) flushDirtyDocument();
+      engine.advanceAirbrushClock(now);
+    }
+    if (doc.dirtyRect) flushDirtyDocument();
+    if (pendingOverlayPos) {
+      drawOverlayAtView(pendingOverlayPos.x, pendingOverlayPos.y);
+      pendingOverlayPos = null;
+    }
+    if (pendingCurveDotRedraw) {
+      pendingCurveDotRedraw = false;
+      if (bsBackdrop.classList.contains('open')) renderCurveEditor();
     }
     requestAnimationFrame(rafTick);
   }

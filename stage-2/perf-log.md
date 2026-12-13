@@ -10,23 +10,38 @@ Each scenario ran 3 long curved/diagonal strokes across the viewport (35 animati
 
 | Scenario (`4000 × 3000`, `2.25×`) | Work p50 | Work p95 | Work p99 | Pen-up avg | Pen-up max | Dropped (>25 ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Round @ Fit** (thumbnails ON) | 0.90 ms | 3.30 ms | 3.80 ms | 4.83 ms | 7.60 ms | 0 / 108 |
-| **Airbrush @ Fit** (thumbnails ON) | 0.70 ms | 3.00 ms | 3.40 ms | 10.47 ms | 18.20 ms | 0 / 108 |
-| **Pencil @ Fit** (thumbnails ON) | 2.50 ms | 8.00 ms | 8.80 ms | 6.83 ms | 9.00 ms | 0 / 108 |
-| **Eraser @ Fit** (thumbnails ON) | 1.00 ms | 2.70 ms | 3.40 ms | 10.07 ms | 12.50 ms | 0 / 108 |
-| **Round @ 200%** (thumbnails ON) | 0.30 ms | 0.70 ms | 0.90 ms | 2.40 ms | 4.20 ms | 0 / 108 |
-| **Airbrush @ 200%** (thumbnails ON) | 0.30 ms | 1.00 ms | 1.40 ms | 3.87 ms | 5.40 ms | 0 / 108 |
-| **Pencil @ 200%** (thumbnails ON) | 1.00 ms | 2.20 ms | 2.50 ms | 4.50 ms | 5.40 ms | 0 / 108 |
-| **Eraser @ 200%** (thumbnails ON) | 0.60 ms | 1.00 ms | 1.10 ms | 3.37 ms | 5.60 ms | 0 / 108 |
-| **Round @ Fit** (thumbnails OFF) | 1.00 ms | 1.80 ms | 2.20 ms | 8.23 ms | 11.90 ms | 0 / 108 |
-| **Pencil @ Fit** (thumbnails OFF) | 2.60 ms | 4.50 ms | 8.50 ms | 6.87 ms | 8.40 ms | 0 / 108 |
-| **Round @ Fit** (+ `3000 × 2200` imported layer) | 1.30 ms | 3.00 ms | 3.20 ms | 9.40 ms | 12.10 ms | 0 / 108 |
-| **Round @ 200%** (+ `3000 × 2200` imported layer) | 0.60 ms | 0.70 ms | 0.80 ms | 0.77 ms | 0.90 ms | 0 / 108 |
+| **Round @ Fit** (thumbnails ON) | 0.70 ms | 1.90 ms | 2.40 ms | 7.03 ms | 14.90 ms | 0 / 108 |
+| **Airbrush @ Fit** (thumbnails ON) | 0.80 ms | 3.40 ms | 3.80 ms | 8.90 ms | 14.50 ms | 0 / 108 |
+| **Pencil @ Fit** (thumbnails ON) | 1.20 ms | 2.40 ms | 3.30 ms | 6.27 ms | 11.90 ms | 0 / 108 |
+| **Eraser @ Fit** (thumbnails ON) | 1.10 ms | 2.60 ms | 4.30 ms | 12.03 ms | 13.30 ms | 0 / 108 |
+| **Round @ 200%** (thumbnails ON) | 0.20 ms | 0.80 ms | 0.90 ms | 2.73 ms | 3.10 ms | 0 / 108 |
+| **Airbrush @ 200%** (thumbnails ON) | 0.30 ms | 0.40 ms | 0.80 ms | 1.27 ms | 1.60 ms | 0 / 108 |
+| **Pencil @ 200%** (thumbnails ON) | 0.50 ms | 0.80 ms | 0.90 ms | 3.70 ms | 3.90 ms | 0 / 108 |
+| **Eraser @ 200%** (thumbnails ON) | 0.40 ms | 0.80 ms | 0.90 ms | 4.03 ms | 6.10 ms | 0 / 108 |
+| **Round @ Fit** (thumbnails OFF) | 0.50 ms | 1.80 ms | 2.20 ms | 4.10 ms | 6.20 ms | 0 / 108 |
+| **Pencil @ Fit** (thumbnails OFF) | 1.10 ms | 2.50 ms | 2.90 ms | 9.80 ms | 11.60 ms | 0 / 108 |
+| **Round @ Fit** (+ `3000 × 2200` imported layer) | 0.90 ms | 2.50 ms | 2.90 ms | 11.70 ms | 15.30 ms | 0 / 108 |
+| **Round @ 200%** (+ `3000 × 2200` imported layer) | 0.50 ms | 0.70 ms | 0.80 ms | 2.27 ms | 3.00 ms | 0 / 108 |
+| **Round 200 px @ Fit** (max brush size, 45° tilt) | 2.60 ms | 7.30 ms | 8.40 ms | 14.23 ms | 17.90 ms | 0 / 108 |
+| **Pencil 200 px 65° @ Fit** (max brush size, 600×200 dabs) | 4.10 ms | 10.40 ms | 19.40 ms | 37.73 ms | 59.70 ms | 2 / 108 |
 
-**Notes:**
-- **Zero dropped frames (`0 / 108`) across every single scenario.**
-- **Thumbnail cost:** Layer thumbnails are cached `40 × 30` off-screen canvases updated only on pen-up / commit for the affected layer by sampling `1,200` pixels directly from the layer's `Uint8ClampedArray` (no canvas readback, no full-layer downscale). Comparing `thumbs ON` vs `thumbs OFF` shows thumbnail update overhead is under ~0.3 ms (within run-to-run GC/JIT jitter) and causes zero frame drops.
-- **Large imported layer:** Adding a `3000 × 2200` imported RGBA layer underneath the active ink layer kept Fit work p99 at `3.20 ms` and 200% work p99 at `0.80 ms`, with `0 / 108` dropped frames.
+### Max-Size (`200 px`) 4-Second Continuous Stress Test (Before vs After Optimization)
+
+Triggered by real-pen testing finding a severe Pencil slowdown at max brush size (`200 px`) after 2–3 seconds of continuous drawing:
+
+| Brush (`size = 200 px`, 10 dabs/frame, 4 s continuous) | Before FPS | After FPS | Before Frame Avg | After Frame Avg | Before `stamp` | After `stamp` | Before `sync` | After `sync` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Round (45°)** | 60 | **60** | 6.0 ms | **4.4 ms** | 1.1 ms | 1.2 ms | 4.7 ms | **3.1 ms** |
+| **Airbrush (45°)** | 60 | **60** | 6.5 ms | **5.0 ms** | 1.3 ms | 1.5 ms | 5.1 ms | **3.2 ms** |
+| **Eraser (45°)** | 60 | **60** | 6.2 ms | **5.2 ms** | 1.2 ms | 1.8 ms | 4.8 ms | **3.2 ms** |
+| **Pencil (0° upright)** | 32 | **60** | 31.0 ms | **6.4 ms** | 25.0 ms | **3.3 ms** | 6.0 ms | **3.0 ms** |
+| **Pencil (45° tilt)** | 17 | **60** | 58.5 ms | **10.0 ms** | 48.0 ms | **5.4 ms** | 10.2 ms | **4.4 ms** |
+| **Pencil (65° tilt, 600×200 dabs)** | 14 | **60** | 70.8 ms | **11.2 ms** | 58.3 ms | **6.0 ms** | 12.1 ms | **5.0 ms** |
+
+**Optimizations applied:**
+1. Replaced per-pixel `Math.sin`/`Math.cos`/hash in `sampleDocGrain` with a precomputed seamless `256×256` document-fixed `Float32Array` LUT.
+2. Added exact per-row quadratic X-span clamping, interior fast path (`cov = 1` without `sqrt`/`hypot`), incremental `u`/`v` stepping, and `Math.sqrt` (instead of `Math.hypot`) on the 1–2 px boundary rim in `stampMaskEllipse`.
+3. Added transparent-pixel fast path in `composeToImageData` (skipping zero-alpha layers before float multiplies) and coalesced live `flushDirtyDocument()` / overlay cursor updates to once per `requestAnimationFrame` (preventing 200 Hz `syncToCanvas` backlog).
 
 ## Separate Readback-Synchronised Microbenchmarks (`PF6`, `PF7`)
 

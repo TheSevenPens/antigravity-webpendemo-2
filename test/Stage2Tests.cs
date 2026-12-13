@@ -343,7 +343,7 @@ internal static class Stage2Tests
         })()");
         Console.WriteLine($"=== Stage 2 GPU Perf (4000x3000, visible={visible}, scale={scale}, dpr={envInfo.GetProperty("dpr").GetDouble()}, view={envInfo.GetProperty("viewW").GetInt32()}x{envInfo.GetProperty("viewH").GetInt32()}, willReadFrequently={envInfo.GetProperty("willReadFrequently").GetBoolean()}, GPU='{envInfo.GetProperty("renderer").GetString()}', chrome={cdp.ChromeVersion}) ===");
 
-        async Task RunScenario(string label, string brushId, string zoomMode, bool thumbsOn, bool withImportedLayer)
+        async Task RunScenario(string label, string brushId, string zoomMode, bool thumbsOn, bool withImportedLayer, int? sizeOverride = null, int tiltDeg = 35)
         {
             var res = await cdp.EvalAsync($@"(async () => {{
                 const app = window.__stage2App;
@@ -374,6 +374,7 @@ internal static class Stage2Tests
                 app.setThumbnailsEnabled({(thumbsOn ? "true" : "false")});
                 app.replaceDocument(d, h);
                 app.setBrush('{brushId}');
+                {(sizeOverride.HasValue ? $"app.setBrushSize({sizeOverride.Value});" : "")}
                 app.setEraseMode(false);
                 if ('{zoomMode}' === 'fit') {{
                     app.view.fitDocument(4000, 3000, app.viewCanvas.width, app.viewCanvas.height);
@@ -419,11 +420,12 @@ internal static class Stage2Tests
                         const pr = 0.25 + 0.65 * Math.sin(t * Math.PI);
                         const tStart = performance.now();
                         if (first) {{
-                            app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 1, pressure: pr, tiltX: 35, tiltY: 15 }}));
+                            app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 1, pressure: pr, tiltX: {tiltDeg}, tiltY: 15 }}));
                             first = false;
                         }} else {{
-                            app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 1, pressure: pr, tiltX: 35, tiltY: 15 }}));
+                            app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: pid, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 1, pressure: pr, tiltX: {tiltDeg}, tiltY: 15 }}));
                         }}
+                        app.flushDirtyDocument();
                         const tEnd = performance.now();
                         workMs.push(tEnd - tStart);
                         penToDrawnMs.push(tEnd - tStart);
@@ -469,6 +471,8 @@ internal static class Stage2Tests
         await RunScenario("pencil @ fit (thumbs OFF)", "pencil", "fit", thumbsOn: false, withImportedLayer: false);
         await RunScenario("round @ fit (+3000x2200 import)", "round", "fit", thumbsOn: true, withImportedLayer: true);
         await RunScenario("round @ 200 (+3000x2200 import)", "round", "200", thumbsOn: true, withImportedLayer: true);
+        await RunScenario("round 200px @ fit (max size)", "round", "fit", thumbsOn: true, withImportedLayer: false, sizeOverride: 200, tiltDeg: 45);
+        await RunScenario("pencil 200px 65deg @ fit (max)", "pencil", "fit", thumbsOn: true, withImportedLayer: false, sizeOverride: 200, tiltDeg: 65);
 
         return 0;
     }

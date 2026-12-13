@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Painter — Stage 2</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #1f242c;
+      --panel: #272d37;
+      --panel-2: #2f3642;
+      --border: #3d4654;
+      --text: #eef2f7;
+      --muted: #9aa6b8;
+      --accent: #4c8dff;
+      --danger: #ef5350;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      font-size: 13px;
+    }
+    .app-shell {
+      display: grid;
+      grid-template-rows: 42px 1fr 26px;
+      width: 100%;
+      height: 100%;
+    }
+    .app-shell.canvas-only {
+      grid-template-rows: 0px 1fr 0px;
+    }
+    .app-shell.canvas-only .top-bar,
+    .app-shell.canvas-only .sidebar,
+    .app-shell.canvas-only .status-bar {
+      display: none;
+    }
+    .app-shell.canvas-only .workspace {
+      grid-template-columns: 1fr;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      height: 42px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .tb-sep {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 4px;
+    }
+    .top-bar button, .top-bar select, .top-bar input {
+      font: inherit;
+      font-size: 12px;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+      height: 28px;
+    }
+    .top-bar button { cursor: pointer; }
+    .top-bar button:hover:not(:disabled) { background: #3a4352; }
+    .top-bar button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .top-bar button:disabled { opacity: 0.45; cursor: default; }
+    #angle-input {
+      width: 56px;
+      text-align: center;
+      font-family: ui-monospace, Consolas, monospace;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 272px;
+      min-height: 0;
+      min-width: 0;
+      position: relative;
+    }
+    .canvas-host {
+      position: relative;
+      background: #181c22;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #view-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #view-canvas.panning { cursor: grab; }
+    #overlay-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      display: block;
+    }
+    #mirror-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(239, 148, 32, 0.92);
+      color: #16181c;
+      font-weight: 700;
+      font-size: 12px;
+      pointer-events: none;
+      display: none;
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      padding: 10px 12px;
+      gap: 12px;
+    }
+    .panel-section {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .panel-section:last-child { border-bottom: none; padding-bottom: 0; }
+    .panel-title {
+      margin: 0 0 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .brush-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+    .brush-tabs button {
+      font: inherit;
+      font-size: 11px;
+      padding: 5px 4px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .brush-tabs button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .placeholder-note {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      height: 26px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    #selftest-overlay {
+      position: fixed;
+      right: 12px;
+      bottom: 32px;
+      max-width: 520px;
+      max-height: 70vh;
+      overflow: auto;
+      background: rgba(15, 20, 28, 0.95);
+      color: #f8fafc;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      z-index: 9999;
+      display: none;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <header class="top-bar">
+      <button id="undo-btn" type="button" disabled title="Undo (Ctrl+Z) — Step 6">Undo</button>
+      <button id="redo-btn" type="button" disabled title="Redo (Ctrl+Shift+Z) — Step 6">Redo</button>
+      <span class="tb-sep"></span>
+      <button id="import-btn" type="button" disabled title="Import image as layer — Step 6">Import</button>
+      <button id="export-btn" type="button" disabled title="Export PNG — Step 6">Export ▾</button>
+      <span class="tb-sep"></span>
+      <button id="fit-btn" type="button" title="Fit document (Ctrl+0)">Fit</button>
+      <button id="actual-btn" type="button" title="100% actual device pixels (Ctrl+1)">100%</button>
+      <button id="zoom-out-btn" type="button" title="Zoom out (Ctrl+-)">−</button>
+      <select id="zoom-select" aria-label="Zoom level">
+        <option value="0.25">25%</option>
+        <option value="0.33">33%</option>
+        <option value="0.5">50%</option>
+        <option value="0.67">67%</option>
+        <option value="1">100%</option>
+        <option value="1.5">150%</option>
+        <option value="2">200%</option>
+        <option value="3">300%</option>
+        <option value="4">400%</option>
+        <option value="8">800%</option>
+      </select>
+      <button id="zoom-in-btn" type="button" title="Zoom in (Ctrl+=)">+</button>
+      <span class="tb-sep"></span>
+      <button id="rot-ccw-btn" type="button" title="Rotate −15° (4)">⟲</button>
+      <input id="angle-input" type="text" value="0°" aria-label="View rotation angle" title="Type angle in degrees; double-click to reset to 0°">
+      <button id="rot-cw-btn" type="button" title="Rotate +15° (6)">⟳</button>
+      <button id="flip-h-btn" type="button" title="Mirror left to right (M)">⇋</button>
+      <button id="flip-v-btn" type="button" title="Mirror top to bottom">⇅</button>
+    </header>
+
+    <div class="workspace">
+      <main id="canvas-host" class="canvas-host" data-testid="pen-area" aria-label="Drawing canvas">
+        <canvas id="view-canvas" data-testid="view-canvas"></canvas>
+        <canvas id="overlay-canvas" data-testid="overlay-canvas"></canvas>
+        <div id="mirror-badge" data-testid="mirror-badge"></div>
+      </main>
+
+      <aside id="sidebar" class="sidebar">
+        <section class="panel-section">
+          <h2 class="panel-title">Brush</h2>
+          <div class="brush-tabs">
+            <button type="button" class="active" data-brush="round">Round</button>
+            <button type="button" data-brush="airbrush" disabled>Air</button>
+            <button type="button" data-brush="pencil">Pencil</button>
+            <button type="button" data-brush="eraser" disabled>Eraser</button>
+          </div>
+          <p class="placeholder-note">Step 5: View active (pan, zoom, Fit, 100%, rotate, flip H/V, Tab canvas-only). Full layers, pressure curve, and brushes arrive in Steps 6–8.</p>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="panel-title">Layers</h2>
+          <p class="placeholder-note">3 layers initialized (Layer 2 active). Full Layers panel &amp; Undo arrive in Step 6.</p>
+        </section>
+      </aside>
+    </div>
+
+    <footer id="status-bar" class="status-bar" data-testid="status-line">Initializing…</footer>
+  </div>
+
+  <div id="selftest-overlay"></div>
+
+  <script src="../shared/input/pointer-utils.js"></script>
+  <script src="../shared/display/display.js"></script>
+  <script src="../shared/view/view.js"></script>
+  <script src="../shared/surface/document.js"></script>
+  <script src="app.js"></script>
+  <script src="selftest.js"></script>
+</body>
+</html>

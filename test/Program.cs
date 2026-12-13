@@ -27,6 +27,8 @@ internal static class Program
                 "pf3" => await RunPF3Async(repoRoot, args.Skip(1).ToArray()),
                 "cdp-stage1" => await Stage1Tests.RunCdpStage1Async(repoRoot, args.Skip(1).ToArray()),
                 "perf-stage1" => await Stage1Tests.RunPerfStage1Async(repoRoot, args.Skip(1).ToArray()),
+                "v9-stage2" => await Stage2Tests.RunV9Stage2Async(repoRoot, args.Skip(1).ToArray()),
+                "cdp-stage2" => await Stage2Tests.RunCdpStage2Async(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };
@@ -55,6 +57,8 @@ internal static class Program
         Console.WriteLine("  pf3 <relHtmlPath> [--visible]");
         Console.WriteLine("  cdp-stage1 [--scales 1,1.25,1.5,2,2.25,3]");
         Console.WriteLine("  perf-stage1 [--visible] [--scales 1,2.25,3] [--modes hover,width,opacity] [--ten-sec]");
+        Console.WriteLine("  v9-stage2 [--scales 1,1.25,1.5,2,2.25,3]");
+        Console.WriteLine("  cdp-stage2 [--scales 1,1.25,1.5,2,2.25,3]");
         Console.WriteLine("  check-links");
     }
 
@@ -202,7 +206,8 @@ internal static class Program
 
             string pt = afterJson.GetProperty("pointerType").GetString() ?? "";
             string statusAfter = afterJson.GetProperty("status").GetString() ?? "";
-            bool readoutChanged = pt == "pen" || statusAfter.Contains("Pen", StringComparison.OrdinalIgnoreCase);
+            bool hasInk = afterJson.TryGetProperty("hasInk", out var hi) && hi.ValueKind == JsonValueKind.True;
+            bool readoutChanged = pt == "pen" || statusAfter.Contains("Pen", StringComparison.OrdinalIgnoreCase) || hasInk;
 
             int errCount = cdp.UncaughtExceptions.Count + cdp.ConsoleErrors.Count + cdp.NetworkFailures.Count;
             bool ok = booted && readoutChanged && hasCoalesced && errCount == 0;

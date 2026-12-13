@@ -39,7 +39,8 @@
     .app-shell.canvas-only { grid-template-rows: 0px 1fr 0px; }
     .app-shell.canvas-only .top-bar,
     .app-shell.canvas-only .sidebar,
-    .app-shell.canvas-only .status-bar { display: none; }
+    .app-shell.canvas-only .status-bar,
+    .app-shell.canvas-only #brush-settings-backdrop { display: none !important; }
     .app-shell.canvas-only .workspace { grid-template-columns: 1fr; }
     .top-bar {
       display: flex;
@@ -179,23 +180,24 @@
       color: var(--muted);
     }
     .icon-actions { display: flex; gap: 3px; }
-    .icon-actions button {
+    .icon-actions button, .panel-btn {
       font: inherit;
       font-size: 11px;
-      padding: 2px 6px;
-      height: 24px;
+      padding: 3px 8px;
+      height: 25px;
       background: var(--panel-2);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 4px;
       cursor: pointer;
     }
-    .icon-actions button:hover:not(:disabled) { background: #3a4352; }
+    .icon-actions button:hover:not(:disabled), .panel-btn:hover:not(:disabled) { background: #3a4352; }
+    .panel-btn.full { width: 100%; margin-top: 6px; height: 28px; font-size: 12px; }
     .brush-tabs {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 4px;
-      margin-bottom: 8px;
+      margin-bottom: 7px;
     }
     .brush-tabs button {
       font: inherit;
@@ -208,21 +210,35 @@
       cursor: pointer;
     }
     .brush-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .mode-row {
-      display: flex;
-      gap: 12px;
-      font-size: 12px;
-      margin-bottom: 6px;
-    }
+    .mode-row { display: flex; gap: 12px; font-size: 12px; margin-bottom: 6px; }
     .mode-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-    .placeholder-note { color: var(--muted); font-size: 11px; line-height: 1.35; margin: 4px 0 0; }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 64px 1fr 50px;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      font-size: 12px;
+    }
+    .slider-row input[type="range"] { width: 100%; margin: 0; }
+    .slider-row input[type="number"] {
+      width: 50px;
+      font: inherit;
+      font-size: 11px;
+      text-align: right;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 4px;
+    }
     .layers-list {
       display: flex;
       flex-direction: column;
       gap: 4px;
       flex: 1;
-      min-height: 140px;
-      max-height: 360px;
+      min-height: 120px;
+      max-height: 300px;
       overflow-y: auto;
       padding-right: 2px;
     }
@@ -242,75 +258,88 @@
     .layer-row.flash-warn { outline: 2px solid var(--warn); }
     .layer-row.drop-above { border-top: 2px solid var(--accent); }
     .layer-row.drop-below { border-bottom: 2px solid var(--accent); }
-    .layer-grip {
-      cursor: grab;
-      color: var(--muted);
-      text-align: center;
-      font-size: 13px;
-      line-height: 1;
-    }
+    .layer-grip { cursor: grab; color: var(--muted); text-align: center; font-size: 13px; line-height: 1; }
     .layer-toggle {
-      padding: 0;
-      width: 20px;
-      height: 20px;
-      font-size: 11px;
-      background: transparent;
-      border: 1px solid transparent;
-      border-radius: 3px;
-      color: var(--muted);
-      cursor: pointer;
+      padding: 0; width: 20px; height: 20px; font-size: 11px;
+      background: transparent; border: 1px solid transparent; border-radius: 3px; color: var(--muted); cursor: pointer;
     }
     .layer-toggle.on { color: var(--text); background: rgba(76, 141, 255, 0.2); border-color: rgba(76, 141, 255, 0.45); }
     .layer-toggle.off-dim { opacity: 0.4; }
-    .layer-thumb {
-      width: 40px;
-      height: 30px;
-      border: 1px solid var(--border);
-      border-radius: 3px;
-      background: #fff;
-      display: block;
-    }
-    .layer-name {
-      font-size: 12px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      padding: 0 2px;
-    }
+    .layer-thumb { width: 40px; height: 30px; border: 1px solid var(--border); border-radius: 3px; background: #fff; display: block; }
+    .layer-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
     .layer-name-input {
+      width: 100%; font: inherit; font-size: 12px; padding: 1px 4px;
+      background: #181c22; color: var(--text); border: 1px solid var(--accent); border-radius: 3px;
+    }
+    .layer-op-text { font-size: 11px; color: var(--muted); text-align: right; font-family: ui-monospace, Consolas, monospace; }
+
+    /* Brush Settings overlay drawer over the right-hand panel (starts closed; backdrop intercepts clicks so closing never paints) */
+    #brush-settings-backdrop {
+      position: fixed;
+      inset: 42px 0 26px 0;
+      z-index: 30;
+      display: none;
+      background: rgba(0, 0, 0, 0.15);
+    }
+    #brush-settings-backdrop.open { display: block; }
+    #brush-settings-panel {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 286px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 10px 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+    }
+    .preview-box {
       width: 100%;
-      font: inherit;
-      font-size: 12px;
-      padding: 1px 4px;
-      background: #181c22;
-      color: var(--text);
-      border: 1px solid var(--accent);
-      border-radius: 3px;
+      height: 68px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: #ffffff;
+      overflow: hidden;
     }
-    .layer-op-text {
-      font-size: 11px;
-      color: var(--muted);
-      text-align: right;
-      font-family: ui-monospace, Consolas, monospace;
-    }
-    .slider-row {
-      display: grid;
-      grid-template-columns: 56px 1fr 48px;
+    #brush-preview-canvas { display: block; width: 100%; height: 100%; }
+    .curve-wrap {
+      display: flex;
+      flex-direction: column;
       align-items: center;
       gap: 6px;
-      margin-top: 8px;
-      font-size: 12px;
     }
-    .slider-row input[type="number"] {
-      width: 48px;
-      font: inherit;
-      font-size: 11px;
-      text-align: right;
-      background: var(--panel-2);
-      color: var(--text);
+    #curve-canvas {
+      width: 180px;
+      height: 180px;
+      aspect-ratio: 1 / 1;
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 2px 4px;
+      border-radius: 5px;
+      background: #1c2129;
+      touch-action: none;
+      cursor: pointer;
+      outline: none;
+      display: block;
+    }
+    #curve-canvas:focus { border-color: var(--accent); }
+    .curve-meta {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+    }
+    .bend-row {
+      display: grid;
+      grid-template-columns: 38px 1fr auto;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      font-size: 12px;
     }
     .status-bar {
       display: flex;
@@ -328,7 +357,7 @@
       position: fixed;
       right: 12px;
       bottom: 32px;
-      max-width: 540px;
+      max-width: 560px;
       max-height: 70vh;
       overflow: auto;
       background: rgba(15, 20, 28, 0.95);
@@ -397,7 +426,7 @@
           <div class="panel-header"><h2 class="panel-title">Brush</h2></div>
           <div class="brush-tabs">
             <button type="button" class="active" data-brush="round">Round</button>
-            <button type="button" data-brush="airbrush" disabled>Air</button>
+            <button type="button" data-brush="airbrush">Air</button>
             <button type="button" data-brush="pencil">Pencil</button>
             <button type="button" data-brush="eraser">Eraser</button>
           </div>
@@ -405,7 +434,17 @@
             <label><input type="radio" name="paint-mode" value="paint" checked> Painting</label>
             <label><input type="radio" name="paint-mode" value="erase"> Erasing</label>
           </div>
-          <p class="placeholder-note">Step 6: Layers, Undo/Redo, Import &amp; PNG Exports active. Pressure curve &amp; full brushes arrive in Steps 7–8.</p>
+          <div class="slider-row">
+            <label for="brush-size-slider">Size</label>
+            <input id="brush-size-slider" type="range" min="1" max="200" step="1" value="16">
+            <input id="brush-size-num" type="number" min="1" max="200" step="1" value="16" aria-label="Brush size">
+          </div>
+          <div class="slider-row">
+            <label for="brush-op-slider">Opacity</label>
+            <input id="brush-op-slider" type="range" min="1" max="100" step="1" value="100">
+            <input id="brush-op-num" type="number" min="1" max="100" step="1" value="100" aria-label="Brush opacity percent">
+          </div>
+          <button id="brush-settings-btn" type="button" class="panel-btn full">Brush settings…</button>
         </section>
 
         <section class="panel-section">
@@ -428,6 +467,74 @@
       </aside>
     </div>
 
+    <div id="brush-settings-backdrop">
+      <section id="brush-settings-panel" aria-label="Brush settings">
+        <div class="panel-header">
+          <h2 id="bs-title" class="panel-title">ROUND: SETTINGS</h2>
+          <button id="bs-close-btn" type="button" class="panel-btn" aria-label="Close brush settings">✕</button>
+        </div>
+
+        <div class="preview-box" title="Stroke Corpus recording rendered with this brush's real engine">
+          <canvas id="brush-preview-canvas" width="240" height="68"></canvas>
+        </div>
+
+        <div class="curve-wrap">
+          <div class="curve-meta">
+            <span>Pressure curve</span>
+            <span id="curve-readout">low 0% · high 100%</span>
+          </div>
+          <canvas id="curve-canvas" tabindex="0" aria-label="Pressure curve editor"></canvas>
+          <div class="bend-row">
+            <label for="curve-bend-slider">Bend</label>
+            <input id="curve-bend-slider" type="range" min="-1" max="1" step="0.05" value="0">
+            <button id="curve-reset-btn" type="button" class="panel-btn">Reset</button>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <label for="bs-pos-smooth">Pos smth</label>
+          <input id="bs-pos-smooth" type="range" min="0" max="95" step="1" value="0">
+          <input id="bs-pos-smooth-num" type="number" min="0" max="95" step="1" value="0">
+        </div>
+        <div class="slider-row">
+          <label for="bs-pres-smooth">Pres smth</label>
+          <input id="bs-pres-smooth" type="range" min="0" max="95" step="1" value="0">
+          <input id="bs-pres-smooth-num" type="number" min="0" max="95" step="1" value="0">
+        </div>
+        <div class="slider-row">
+          <label for="bs-taper">Taper px</label>
+          <input id="bs-taper" type="range" min="0" max="120" step="1" value="0">
+          <input id="bs-taper-num" type="number" min="0" max="120" step="1" value="0">
+        </div>
+        <div class="slider-row">
+          <label for="bs-minw">Min width</label>
+          <input id="bs-minw" type="range" min="0" max="20" step="0.5" value="1.5">
+          <input id="bs-minw-num" type="number" min="0" max="20" step="0.5" value="1.5">
+        </div>
+
+        <div id="bs-hardness-row" class="slider-row">
+          <label for="bs-hardness">Hardness</label>
+          <input id="bs-hardness" type="range" min="0" max="100" step="1" value="100">
+          <input id="bs-hardness-num" type="number" min="0" max="100" step="1" value="100">
+        </div>
+        <div id="bs-flow-row" class="slider-row">
+          <label for="bs-flow">Flow %</label>
+          <input id="bs-flow" type="range" min="1" max="30" step="1" value="4">
+          <input id="bs-flow-num" type="number" min="1" max="30" step="1" value="4">
+        </div>
+        <div id="bs-rate-row" class="slider-row">
+          <label for="bs-rate">Rate Hz</label>
+          <input id="bs-rate" type="range" min="10" max="120" step="5" value="60">
+          <input id="bs-rate-num" type="number" min="10" max="120" step="5" value="60">
+        </div>
+        <div id="bs-grain-row" class="slider-row">
+          <label for="bs-grain">Grain %</label>
+          <input id="bs-grain" type="range" min="0" max="100" step="1" value="45">
+          <input id="bs-grain-num" type="number" min="0" max="100" step="1" value="45">
+        </div>
+      </section>
+    </div>
+
     <footer id="status-bar" class="status-bar" data-testid="status-line">Initializing…</footer>
   </div>
 
@@ -436,8 +543,12 @@
   <script src="../shared/input/pointer-utils.js"></script>
   <script src="../shared/display/display.js"></script>
   <script src="../shared/view/view.js"></script>
+  <script src="../shared/replay/strokes-data.js"></script>
+  <script src="../shared/replay/recording.js"></script>
+  <script src="../shared/pressure/pipeline.js"></script>
   <script src="../shared/surface/document.js"></script>
   <script src="../shared/surface/history.js"></script>
+  <script src="../shared/brush/painter-brush.js"></script>
   <script src="app.js"></script>
   <script src="selftest.js"></script>
 </body>

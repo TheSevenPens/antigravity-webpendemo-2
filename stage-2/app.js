@@ -4,8 +4,11 @@
   const U = global.PenKernel.pointerUtils;
   const D = global.PenKernel.display;
   const V = global.PenKernel.view;
+  const R = global.PenKernel.replay;
+  const P = global.PenKernel.pressure;
   const Doc = global.PenKernel.document;
   const H = global.PenKernel.history;
+  const PB = global.PenKernel.painterBrush;
 
   const params = new URLSearchParams(window.location.search);
   const docParam = params.get('doc') || '4000x3000';
@@ -40,9 +43,48 @@
   const angleInput = document.getElementById('angle-input');
   const flipHBtn = document.getElementById('flip-h-btn');
   const flipVBtn = document.getElementById('flip-v-btn');
+
   const brushButtons = document.querySelectorAll('[data-brush]');
   const paintModeRow = document.getElementById('paint-mode-row');
   const paintModeRadios = document.querySelectorAll('input[name="paint-mode"]');
+  const brushSizeSlider = document.getElementById('brush-size-slider');
+  const brushSizeNum = document.getElementById('brush-size-num');
+  const brushOpSlider = document.getElementById('brush-op-slider');
+  const brushOpNum = document.getElementById('brush-op-num');
+  const brushSettingsBtn = document.getElementById('brush-settings-btn');
+
+  const bsBackdrop = document.getElementById('brush-settings-backdrop');
+  const bsPanel = document.getElementById('brush-settings-panel');
+  const bsTitle = document.getElementById('bs-title');
+  const bsCloseBtn = document.getElementById('bs-close-btn');
+  const previewCanvas = document.getElementById('brush-preview-canvas');
+  const previewCtx = previewCanvas.getContext('2d');
+  const curveCanvas = document.getElementById('curve-canvas');
+  const curveCtx = curveCanvas.getContext('2d');
+  const curveReadout = document.getElementById('curve-readout');
+  const curveBendSlider = document.getElementById('curve-bend-slider');
+  const curveResetBtn = document.getElementById('curve-reset-btn');
+
+  const bsPosSmooth = document.getElementById('bs-pos-smooth');
+  const bsPosSmoothNum = document.getElementById('bs-pos-smooth-num');
+  const bsPresSmooth = document.getElementById('bs-pres-smooth');
+  const bsPresSmoothNum = document.getElementById('bs-pres-smooth-num');
+  const bsTaper = document.getElementById('bs-taper');
+  const bsTaperNum = document.getElementById('bs-taper-num');
+  const bsMinw = document.getElementById('bs-minw');
+  const bsMinwNum = document.getElementById('bs-minw-num');
+  const bsHardnessRow = document.getElementById('bs-hardness-row');
+  const bsHardness = document.getElementById('bs-hardness');
+  const bsHardnessNum = document.getElementById('bs-hardness-num');
+  const bsFlowRow = document.getElementById('bs-flow-row');
+  const bsFlow = document.getElementById('bs-flow');
+  const bsFlowNum = document.getElementById('bs-flow-num');
+  const bsRateRow = document.getElementById('bs-rate-row');
+  const bsRate = document.getElementById('bs-rate');
+  const bsRateNum = document.getElementById('bs-rate-num');
+  const bsGrainRow = document.getElementById('bs-grain-row');
+  const bsGrain = document.getElementById('bs-grain');
+  const bsGrainNum = document.getElementById('bs-grain-num');
 
   const layersListEl = document.getElementById('layers-list');
   const layerAddBtn = document.getElementById('layer-add-btn');
@@ -52,7 +94,6 @@
   const layerOpSlider = document.getElementById('layer-opacity-slider');
   const layerOpNum = document.getElementById('layer-opacity-num');
 
-  // Off-screen document canvas (never willReadFrequently)
   const docCanvas = document.createElement('canvas');
   docCanvas.width = INIT_DOC_W;
   docCanvas.height = INIT_DOC_H;
@@ -62,31 +103,355 @@
   let doc = new Doc.PainterDocument(INIT_DOC_W, INIT_DOC_H, { initialLayers: 3 });
   let history = new H.HistoryManager(doc);
   const view = new V.ViewTransform();
+  const engine = new PB.PainterBrushEngine(doc);
+  const brushConfigs = PB.createDefaultBrushConfigs();
 
-  // Cached thumbnail canvases by layer.id (updated ONLY for changed layers after stroke/edit — never mid-stroke)
   const thumbCache = new Map();
   let thumbnailsEnabled = true;
   let noticeTimer = null;
 
-  let currentBrush = 'round';
+  let currentBrushId = 'round';
   let eraseMode = false;
-  let brushSize = 16;
   let brushColor = { r: 0.08, g: 0.1, b: 0.14 };
-  let lastViewW = 0;
-  let lastViewH = 0;
-  let initializedView = false;
+  let lastLiveRawP = null;
+  let lastLiveCurvedP = null;
 
-  // Input state
+  let lastViewW = 0, lastViewH = 0, initializedView = false;
   let spaceDown = false;
   let activePointerId = null;
   let activeMode = null; // 'paint' | 'pan'
-  let lastPanViewX = 0;
-  let lastPanViewY = 0;
-  let lastStrokeDocPt = null;
-  let strokeCarry = 0;
-  let strokeLastStep = 2;
+  let suppressPaintUntilUp = false;
+  let lastPanViewX = 0, lastPanViewY = 0;
   let lastOverlayBounds = null;
 
+  function activeBrushConfig() {
+    return brushConfigs[currentBrushId];
+  }
+
+  // Recorded Stroke Corpus preview stroke fitted once into 240x68 preview doc
+  const PREVIEW_W = 240, PREVIEW_H = 68;
+  const previewDoc = new Doc.PainterDocument(PREVIEW_W, PREVIEW_H, { initialLayers: 1 });
+  const previewEngine = new PB.PainterBrushEngine(previewDoc);
+  const previewImgData = previewCtx.createImageData(PREVIEW_W, PREVIEW_H);
+  const previewStrokeSamples = (function () {
+    const scTake = global.PenKernel.strokeCorpusData && global.PenKernel.strokeCorpusData.smoothPressureChange;
+    if (scTake) {
+      return R.fromStrokeCorpus(scTake, { fitRect: { x: 18, y: 12, w: PREVIEW_W - 36, h: PREVIEW_H - 24 }, preserveAspect: false }).samples;
+    }
+    return R.synthetic.pressureRamp(18, 34, PREVIEW_W - 18, 34, 60);
+  })();
+
+  function renderBrushPreview() {
+    const cfg = activeBrushConfig();
+    const lay = previewDoc.layers[0];
+    lay.pixels.fill(0);
+    // For Eraser preview, draw a tinted backdrop band first so the erasing stroke is visible!
+    if (cfg.id === 'eraser') {
+      const p = lay.pixels;
+      for (let y = 14; y < PREVIEW_H - 14; y++) {
+        for (let x = 10; x < PREVIEW_W - 10; x++) {
+          const o = (y * PREVIEW_W + x) * 4;
+          p[o] = 75; p[o + 1] = 110; p[o + 2] = 170; p[o + 3] = 255;
+        }
+      }
+    }
+    // Scale preview size gracefully so huge brushes (e.g. 200px) still read clearly inside 68px height
+    const previewCfg = Object.assign({}, cfg, {
+      size: Math.min(cfg.size, 34),
+      taper: Math.min(cfg.taper || 0, 60),
+      curve: Object.assign({}, cfg.curve)
+    });
+    previewEngine.playStroke(previewStrokeSamples, previewCfg, {
+      color: cfg.id === 'eraser' ? { r: 0, g: 0, b: 0 } : brushColor,
+      erase: cfg.id === 'eraser'
+    });
+    previewDoc.composeToImageData(previewImgData, 0, 0, PREVIEW_W, PREVIEW_H, true);
+    previewCtx.putImageData(previewImgData, 0, 0);
+  }
+
+  // ==================== SQUARE PRESSURE CURVE EDITOR (T6) ====================
+  const CURVE_PAD_CSS = 14;
+  let curveSelectedNode = 'low'; // 'low' | 'high'
+  let curveDragNode = null;
+
+  function syncCurveCanvasSize() {
+    const r = curveCanvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    // Enforce exact square backing store (width === height within 0 device pixels — T6!)
+    const side = Math.max(1, Math.round(Math.min(r.width, r.height) * dpr));
+    if (curveCanvas.width !== side || curveCanvas.height !== side) {
+      curveCanvas.width = side;
+      curveCanvas.height = side;
+    }
+  }
+
+  const curveObserver = new ResizeObserver(function (entries) {
+    const entry = entries[0];
+    if (!entry) return;
+    const box = entry.devicePixelContentBoxSize && entry.devicePixelContentBoxSize[0];
+    let side;
+    if (box) {
+      side = Math.max(1, Math.min(box.inlineSize, box.blockSize));
+    } else {
+      side = Math.max(1, Math.round(Math.min(entry.contentRect.width, entry.contentRect.height) * (window.devicePixelRatio || 1)));
+    }
+    if (side > 1 && (curveCanvas.width !== side || curveCanvas.height !== side)) {
+      curveCanvas.width = side;
+      curveCanvas.height = side;
+      renderCurveEditor();
+    }
+  });
+  try { curveObserver.observe(curveCanvas, { box: 'device-pixel-content-box' }); }
+  catch (_) { curveObserver.observe(curveCanvas); }
+
+  function renderCurveEditor() {
+    const w = curveCanvas.width;
+    const h = curveCanvas.height;
+    if (w <= 0 || h <= 0) return;
+    const cfg = activeBrushConfig();
+    const dpr = window.devicePixelRatio || 1;
+    const pad = Math.round(CURVE_PAD_CSS * dpr);
+    const inner = Math.max(1, w - pad * 2);
+
+    const toX = v => pad + v * inner;
+    const toY = v => pad + (1 - v) * inner;
+
+    curveCtx.clearRect(0, 0, w, h);
+
+    // Quarter grid lines
+    curveCtx.strokeStyle = '#2f3744';
+    curveCtx.lineWidth = Math.max(1, dpr);
+    curveCtx.beginPath();
+    for (const q of [0, 0.25, 0.5, 0.75, 1]) {
+      const gx = Math.round(toX(q)) + 0.5;
+      const gy = Math.round(toY(q)) + 0.5;
+      curveCtx.moveTo(gx, pad); curveCtx.lineTo(gx, pad + inner);
+      curveCtx.moveTo(pad, gy); curveCtx.lineTo(pad + inner, gy);
+    }
+    curveCtx.stroke();
+
+    // Faint 45 deg reference diagonal
+    curveCtx.strokeStyle = '#475569';
+    curveCtx.setLineDash([4 * dpr, 4 * dpr]);
+    curveCtx.beginPath();
+    curveCtx.moveTo(toX(0), toY(0));
+    curveCtx.lineTo(toX(1), toY(1));
+    curveCtx.stroke();
+    curveCtx.setLineDash([]);
+
+    // Active curve plot
+    curveCtx.strokeStyle = '#4c8dff';
+    curveCtx.lineWidth = Math.max(2, 2 * dpr);
+    curveCtx.beginPath();
+    const steps = 128;
+    for (let i = 0; i <= steps; i++) {
+      const x = i / steps;
+      const y = P.applyCurve(x, cfg.curve);
+      const px = toX(x), py = toY(y);
+      if (i === 0) curveCtx.moveTo(px, py);
+      else curveCtx.lineTo(px, py);
+    }
+    curveCtx.stroke();
+
+    // Latest live pen pressure dot (input, output)
+    if (lastLiveRawP !== null) {
+      const liveOut = P.applyCurve(lastLiveRawP, cfg.curve);
+      curveCtx.beginPath();
+      curveCtx.arc(toX(lastLiveRawP), toY(liveOut), 4 * dpr, 0, Math.PI * 2);
+      curveCtx.fillStyle = '#f59e0b';
+      curveCtx.fill();
+    }
+
+    // Two draggable endpoint nodes (14 CSS px across -> radius 7 * dpr)
+    const nodeR = 7 * dpr;
+    const nodes = [
+      { id: 'low', x: toX(cfg.curve.low), y: toY(0) },
+      { id: 'high', x: toX(cfg.curve.high), y: toY(1) }
+    ];
+    for (const nd of nodes) {
+      curveCtx.beginPath();
+      curveCtx.arc(nd.x, nd.y, nodeR, 0, Math.PI * 2);
+      curveCtx.fillStyle = nd.id === curveSelectedNode ? '#ffffff' : '#cbd5e1';
+      curveCtx.fill();
+      curveCtx.lineWidth = Math.max(2, 2 * dpr);
+      curveCtx.strokeStyle = nd.id === curveSelectedNode ? '#4c8dff' : '#1e293b';
+      curveCtx.stroke();
+    }
+
+    curveReadout.textContent = `low ${Math.round(cfg.curve.low * 100)}% · high ${Math.round(cfg.curve.high * 100)}%`;
+    curveBendSlider.value = String(cfg.curve.bend);
+  }
+
+  function curveClientToNorm(clientX, clientY) {
+    const r = curveCanvas.getBoundingClientRect();
+    const innerCss = Math.max(1, Math.min(r.width, r.height) - CURVE_PAD_CSS * 2);
+    const nx = (clientX - r.left - CURVE_PAD_CSS) / innerCss;
+    const ny = 1 - (clientY - r.top - CURVE_PAD_CSS) / innerCss;
+    return { x: Math.max(0, Math.min(1, nx)), y: Math.max(0, Math.min(1, ny)), rawX: clientX - r.left, rawY: clientY - r.top, r };
+  }
+
+  function setCurveNode(nodeId, normX) {
+    const cfg = activeBrushConfig();
+    const gap = 0.01;
+    if (nodeId === 'low') {
+      cfg.curve.low = Math.max(0, Math.min(cfg.curve.high - gap, normX));
+    } else if (nodeId === 'high') {
+      cfg.curve.high = Math.min(1, Math.max(cfg.curve.low + gap, normX));
+    }
+    renderCurveEditor();
+    renderBrushPreview();
+  }
+
+  curveCanvas.addEventListener('pointerdown', function (ev) {
+    ev.stopPropagation();
+    const cfg = activeBrushConfig();
+    const pos = curveClientToNorm(ev.clientX, ev.clientY);
+    const innerCss = Math.max(1, Math.min(pos.r.width, pos.r.height) - CURVE_PAD_CSS * 2);
+    const lowX = CURVE_PAD_CSS + cfg.curve.low * innerCss, lowY = CURVE_PAD_CSS + innerCss;
+    const highX = CURVE_PAD_CSS + cfg.curve.high * innerCss, highY = CURVE_PAD_CSS;
+    const dLow = Math.hypot(pos.rawX - lowX, pos.rawY - lowY);
+    const dHigh = Math.hypot(pos.rawX - highX, pos.rawY - highY);
+    // Grab radius 12+ CSS px (or nearest node when clicking near top/bottom edge)
+    if (dLow <= 18 && dLow <= dHigh) curveDragNode = 'low';
+    else if (dHigh <= 18) curveDragNode = 'high';
+    else curveDragNode = pos.y < 0.5 ? 'low' : 'high';
+    curveSelectedNode = curveDragNode;
+    try { curveCanvas.setPointerCapture(ev.pointerId); } catch (_) {}
+    setCurveNode(curveDragNode, pos.x);
+    curveCanvas.focus();
+  });
+  curveCanvas.addEventListener('pointermove', function (ev) {
+    if (!curveDragNode) return;
+    ev.stopPropagation();
+    const pos = curveClientToNorm(ev.clientX, ev.clientY);
+    setCurveNode(curveDragNode, pos.x);
+  });
+  curveCanvas.addEventListener('pointerup', function (ev) {
+    if (!curveDragNode) return;
+    ev.stopPropagation();
+    curveDragNode = null;
+  });
+  curveCanvas.addEventListener('pointercancel', function () { curveDragNode = null; });
+  curveCanvas.addEventListener('keydown', function (ev) {
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const cfg = activeBrushConfig();
+      const step = ev.shiftKey ? 0.05 : 0.01;
+      const cur = curveSelectedNode === 'low' ? cfg.curve.low : cfg.curve.high;
+      setCurveNode(curveSelectedNode, cur + (ev.key === 'ArrowRight' ? step : -step));
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault(); curveSelectedNode = 'high'; renderCurveEditor();
+    } else if (ev.key === 'ArrowDown') {
+      ev.preventDefault(); curveSelectedNode = 'low'; renderCurveEditor();
+    }
+  });
+
+  curveBendSlider.addEventListener('input', function () {
+    activeBrushConfig().curve.bend = parseFloat(curveBendSlider.value) || 0;
+    renderCurveEditor();
+    renderBrushPreview();
+  });
+  curveResetBtn.addEventListener('click', function () {
+    const cfg = activeBrushConfig();
+    cfg.curve.low = 0; cfg.curve.high = 1; cfg.curve.bend = 0;
+    renderCurveEditor();
+    renderBrushPreview();
+  });
+
+  // Sync Brush Panel & Brush Settings Panel controls to active brush config
+  function syncBrushControls() {
+    const cfg = activeBrushConfig();
+    brushButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-brush') === currentBrushId));
+    paintModeRow.style.display = currentBrushId === 'eraser' ? 'none' : 'flex';
+    brushSizeSlider.value = String(Math.round(cfg.size));
+    brushSizeNum.value = String(Math.round(cfg.size));
+    const opPct = Math.round(cfg.opacity * 100);
+    brushOpSlider.value = String(opPct);
+    brushOpNum.value = String(opPct);
+
+    bsTitle.textContent = cfg.label.toUpperCase() + ': SETTINGS';
+    const posPct = Math.round((cfg.positionSmoothing || 0) * 100);
+    bsPosSmooth.value = String(posPct); bsPosSmoothNum.value = String(posPct);
+    const presPct = Math.round((cfg.pressureSmoothing || 0) * 100);
+    bsPresSmooth.value = String(presPct); bsPresSmoothNum.value = String(presPct);
+    bsTaper.value = String(cfg.taper || 0); bsTaperNum.value = String(cfg.taper || 0);
+    bsMinw.value = String(cfg.minWidth || 0); bsMinwNum.value = String(cfg.minWidth || 0);
+
+    // Show ONLY the brush-specific settings that apply to this brush
+    bsHardnessRow.style.display = (cfg.id === 'round' || cfg.id === 'eraser') ? 'grid' : 'none';
+    if (cfg.id === 'round' || cfg.id === 'eraser') {
+      const hp = Math.round((cfg.hardness !== undefined ? cfg.hardness : 1) * 100);
+      bsHardness.value = String(hp); bsHardnessNum.value = String(hp);
+    }
+    bsFlowRow.style.display = cfg.id === 'airbrush' ? 'grid' : 'none';
+    bsRateRow.style.display = cfg.id === 'airbrush' ? 'grid' : 'none';
+    if (cfg.id === 'airbrush') {
+      const fp = Math.round((cfg.flow || 0.04) * 100);
+      bsFlow.value = String(fp); bsFlowNum.value = String(fp);
+      bsRate.value = String(cfg.rateHz || 60); bsRateNum.value = String(cfg.rateHz || 60);
+    }
+    bsGrainRow.style.display = cfg.id === 'pencil' ? 'grid' : 'none';
+    if (cfg.id === 'pencil') {
+      const gp = Math.round((cfg.grain !== undefined ? cfg.grain : 0.45) * 100);
+      bsGrain.value = String(gp); bsGrainNum.value = String(gp);
+    }
+
+    if (bsBackdrop.classList.contains('open')) {
+      syncCurveCanvasSize();
+      renderCurveEditor();
+      renderBrushPreview();
+    }
+    updateViewControls();
+  }
+
+  function openBrushSettings() {
+    bsBackdrop.classList.add('open');
+    syncBrushControls();
+  }
+  function closeBrushSettings() {
+    bsBackdrop.classList.remove('open');
+  }
+  brushSettingsBtn.addEventListener('click', openBrushSettings);
+  bsCloseBtn.addEventListener('click', closeBrushSettings);
+  // Backdrop catches pointerdown/click outside the settings drawer so closing NEVER paints on the canvas!
+  bsBackdrop.addEventListener('pointerdown', function (ev) {
+    if (ev.target === bsBackdrop) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      suppressPaintUntilUp = true;
+      closeBrushSettings();
+    }
+  });
+  window.addEventListener('pointerup', () => { suppressPaintUntilUp = false; });
+  window.addEventListener('pointercancel', () => { suppressPaintUntilUp = false; });
+  bsPanel.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+
+  function bindPairedControl(slider, num, onChange) {
+    slider.addEventListener('input', function () {
+      num.value = slider.value;
+      onChange(parseFloat(slider.value));
+    });
+    num.addEventListener('change', function () {
+      const min = parseFloat(slider.min), max = parseFloat(slider.max);
+      const val = Math.max(min, Math.min(max, parseFloat(num.value) || 0));
+      slider.value = String(val); num.value = String(val);
+      onChange(val);
+    });
+  }
+
+  bindPairedControl(brushSizeSlider, brushSizeNum, v => { activeBrushConfig().size = v; if (bsBackdrop.classList.contains('open')) renderBrushPreview(); updateViewControls(); });
+  bindPairedControl(brushOpSlider, brushOpNum, v => { activeBrushConfig().opacity = v / 100; if (bsBackdrop.classList.contains('open')) renderBrushPreview(); });
+  bindPairedControl(bsPosSmooth, bsPosSmoothNum, v => { activeBrushConfig().positionSmoothing = v / 100; renderBrushPreview(); });
+  bindPairedControl(bsPresSmooth, bsPresSmoothNum, v => { activeBrushConfig().pressureSmoothing = v / 100; renderBrushPreview(); });
+  bindPairedControl(bsTaper, bsTaperNum, v => { activeBrushConfig().taper = v; renderBrushPreview(); });
+  bindPairedControl(bsMinw, bsMinwNum, v => { activeBrushConfig().minWidth = v; renderBrushPreview(); });
+  bindPairedControl(bsHardness, bsHardnessNum, v => { activeBrushConfig().hardness = v / 100; renderBrushPreview(); });
+  bindPairedControl(bsFlow, bsFlowNum, v => { activeBrushConfig().flow = v / 100; renderBrushPreview(); });
+  bindPairedControl(bsRate, bsRateNum, v => { activeBrushConfig().rateHz = v; renderBrushPreview(); });
+  bindPairedControl(bsGrain, bsGrainNum, v => { activeBrushConfig().grain = v / 100; renderBrushPreview(); });
+
+  // ==================== DISPLAY & VIEW ====================
   const display = D.createDisplay(viewCanvas, {
     alpha: false,
     desynchronized: true,
@@ -102,6 +467,7 @@
         doc.consumeDirty();
         view.fitDocument(doc.width, doc.height, w, h);
         renderLayersPanel(true);
+        syncBrushControls();
       } else if (lastViewW > 0 && lastViewH > 0 && (w !== lastViewW || h !== lastViewH)) {
         view.preserveCenterOnResize(lastViewW, lastViewH, w, h);
       }
@@ -116,15 +482,10 @@
     canvasNotice.textContent = msg;
     canvasNotice.style.display = 'block';
     if (noticeTimer) clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(function () {
-      canvasNotice.style.display = 'none';
-    }, 2400);
+    noticeTimer = setTimeout(() => { canvasNotice.style.display = 'none'; }, 2400);
     if (highlightLayerId !== undefined && highlightLayerId !== null) {
       const row = layersListEl.querySelector(`[data-layer-id="${highlightLayerId}"]`);
-      if (row) {
-        row.classList.add('flash-warn');
-        setTimeout(() => row.classList.remove('flash-warn'), 800);
-      }
+      if (row) { row.classList.add('flash-warn'); setTimeout(() => row.classList.remove('flash-warn'), 800); }
     }
   }
 
@@ -137,9 +498,7 @@
     let c = thumbCache.get(layer.id);
     if (!c) {
       c = document.createElement('canvas');
-      c.width = 40;
-      c.height = 30;
-      c.className = 'layer-thumb';
+      c.width = 40; c.height = 30; c.className = 'layer-thumb';
       thumbCache.set(layer.id, c);
       if (thumbnailsEnabled) H.renderLayerThumbnail(layer, c);
     }
@@ -150,17 +509,12 @@
     if (!thumbnailsEnabled) return;
     const layer = doc.getLayerById(layerId);
     if (!layer) return;
-    const c = getOrCreateThumb(layer);
-    H.renderLayerThumbnail(layer, c);
+    H.renderLayerThumbnail(layer, getOrCreateThumb(layer));
   }
 
-  // Drag-and-drop reorder state
-  let dragLayerId = null;
-  let dragTargetIndex = null;
-
+  let dragLayerId = null, dragTargetIndex = null;
   function renderLayersPanel(refreshAllThumbs) {
     layersListEl.innerHTML = '';
-    // Topmost layer first (reverse order of doc.layers)
     for (let i = doc.layers.length - 1; i >= 0; i--) {
       const layer = doc.layers[i];
       const row = document.createElement('div');
@@ -170,9 +524,7 @@
       row.setAttribute('aria-selected', layer.id === doc.activeLayerId ? 'true' : 'false');
 
       const grip = document.createElement('span');
-      grip.className = 'layer-grip';
-      grip.textContent = '≡';
-      grip.title = 'Drag to reorder layer';
+      grip.className = 'layer-grip'; grip.textContent = '≡'; grip.title = 'Drag to reorder layer';
       grip.addEventListener('pointerdown', function (ev) {
         ev.stopPropagation();
         dragLayerId = layer.id;
@@ -183,14 +535,11 @@
         if (dragLayerId !== layer.id) return;
         const rows = Array.from(layersListEl.querySelectorAll('.layer-row'));
         rows.forEach(r => r.classList.remove('drop-above', 'drop-below'));
-        const listRect = layersListEl.getBoundingClientRect();
-        if (ev.clientX < listRect.left - 40 || ev.clientX > listRect.right + 40 ||
-            ev.clientY < listRect.top - 40 || ev.clientY > listRect.bottom + 40) {
-          dragTargetIndex = null; // outside cancels
-          return;
+        const lb = layersListEl.getBoundingClientRect();
+        if (ev.clientX < lb.left - 40 || ev.clientX > lb.right + 40 || ev.clientY < lb.top - 40 || ev.clientY > lb.bottom + 40) {
+          dragTargetIndex = null; return;
         }
-        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-          const r = rows[rIdx];
+        for (const r of rows) {
           const b = r.getBoundingClientRect();
           if (ev.clientY >= b.top && ev.clientY <= b.bottom) {
             const topHalf = ev.clientY < b.top + b.height * 0.5;
@@ -207,299 +556,166 @@
       });
       grip.addEventListener('pointerup', function () {
         if (dragLayerId !== layer.id) return;
-        const id = dragLayerId;
-        const tgt = dragTargetIndex;
-        dragLayerId = null;
-        dragTargetIndex = null;
+        const id = dragLayerId, tgt = dragTargetIndex;
+        dragLayerId = null; dragTargetIndex = null;
         layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below'));
         if (tgt !== null && history.reorderLayer(id, tgt)) {
-          flushDirtyDocument();
-          renderLayersPanel(false);
-          updateUndoButtons();
-          updateViewControls();
+          flushDirtyDocument(); renderLayersPanel(false); updateUndoButtons(); updateViewControls();
         }
       });
 
       const visBtn = document.createElement('button');
-      visBtn.type = 'button';
-      visBtn.className = 'layer-toggle ' + (layer.visible ? 'on' : 'off-dim');
+      visBtn.type = 'button'; visBtn.className = 'layer-toggle ' + (layer.visible ? 'on' : 'off-dim');
       visBtn.textContent = layer.visible ? '👁' : '⊘';
       visBtn.setAttribute('aria-label', (layer.visible ? 'Hide layer ' : 'Show layer ') + layer.name);
-      visBtn.title = layer.visible ? 'Hide layer' : 'Show layer';
-      visBtn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        history.setLayerProp(layer.id, 'visible', !layer.visible);
-        flushDirtyDocument();
-        renderLayersPanel(false);
-        updateUndoButtons();
-      });
+      visBtn.addEventListener('click', ev => { ev.stopPropagation(); history.setLayerProp(layer.id, 'visible', !layer.visible); flushDirtyDocument(); renderLayersPanel(false); });
 
       const lockBtn = document.createElement('button');
-      lockBtn.type = 'button';
-      lockBtn.className = 'layer-toggle ' + (layer.locked ? 'on' : 'off-dim');
+      lockBtn.type = 'button'; lockBtn.className = 'layer-toggle ' + (layer.locked ? 'on' : 'off-dim');
       lockBtn.textContent = layer.locked ? '🔒' : '🔓';
       lockBtn.setAttribute('aria-label', (layer.locked ? 'Unlock layer ' : 'Lock layer ') + layer.name);
-      lockBtn.title = layer.locked ? 'Unlock layer' : 'Lock layer';
-      lockBtn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        history.setLayerProp(layer.id, 'locked', !layer.locked);
-        renderLayersPanel(false);
-        updateUndoButtons();
-      });
+      lockBtn.addEventListener('click', ev => { ev.stopPropagation(); history.setLayerProp(layer.id, 'locked', !layer.locked); renderLayersPanel(false); });
 
       const alphaBtn = document.createElement('button');
-      alphaBtn.type = 'button';
-      alphaBtn.className = 'layer-toggle ' + (layer.alphaLock ? 'on' : 'off-dim');
+      alphaBtn.type = 'button'; alphaBtn.className = 'layer-toggle ' + (layer.alphaLock ? 'on' : 'off-dim');
       alphaBtn.textContent = layer.alphaLock ? '▣' : '▢';
       alphaBtn.setAttribute('aria-label', (layer.alphaLock ? 'Disable alpha lock on ' : 'Enable alpha lock on ') + layer.name);
-      alphaBtn.title = 'Alpha lock';
-      alphaBtn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        history.setLayerProp(layer.id, 'alphaLock', !layer.alphaLock);
-        renderLayersPanel(false);
-        updateUndoButtons();
-      });
+      alphaBtn.addEventListener('click', ev => { ev.stopPropagation(); history.setLayerProp(layer.id, 'alphaLock', !layer.alphaLock); renderLayersPanel(false); });
 
       const thumb = getOrCreateThumb(layer);
       if (refreshAllThumbs && thumbnailsEnabled) H.renderLayerThumbnail(layer, thumb);
 
       const nameEl = document.createElement('span');
-      nameEl.className = 'layer-name';
-      nameEl.textContent = layer.name;
-      nameEl.title = 'Double-click to rename';
-      nameEl.addEventListener('dblclick', function (ev) {
+      nameEl.className = 'layer-name'; nameEl.textContent = layer.name; nameEl.title = 'Double-click to rename';
+      nameEl.addEventListener('dblclick', ev => {
         ev.stopPropagation();
         const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'layer-name-input';
-        input.value = layer.name;
-        let finished = false;
+        input.type = 'text'; input.className = 'layer-name-input'; input.value = layer.name;
+        let done = false;
         function finish(commit) {
-          if (finished) return;
-          finished = true;
-          const nextName = input.value.trim();
-          if (commit && nextName && nextName !== layer.name) {
-            history.setLayerProp(layer.id, 'name', nextName);
-            updateUndoButtons();
-            updateViewControls();
-          }
+          if (done) return; done = true;
+          const next = input.value.trim();
+          if (commit && next && next !== layer.name) { history.setLayerProp(layer.id, 'name', next); updateViewControls(); }
           renderLayersPanel(false);
         }
-        input.addEventListener('keydown', function (ke) {
+        input.addEventListener('keydown', ke => {
           ke.stopPropagation();
           if (ke.key === 'Enter') { ke.preventDefault(); finish(true); }
           else if (ke.key === 'Escape') { ke.preventDefault(); finish(false); }
         });
-        input.addEventListener('blur', function () { finish(true); });
+        input.addEventListener('blur', () => finish(true));
         row.replaceChild(input, nameEl);
-        input.focus();
-        input.select();
+        input.focus(); input.select();
       });
 
       const opEl = document.createElement('span');
-      opEl.className = 'layer-op-text';
-      opEl.textContent = Math.round(layer.opacity * 100) + '%';
+      opEl.className = 'layer-op-text'; opEl.textContent = Math.round(layer.opacity * 100) + '%';
 
-      row.addEventListener('click', function () {
-        doc.activeLayerId = layer.id;
-        renderLayersPanel(false);
-        updateViewControls();
-      });
-
+      row.addEventListener('click', () => { doc.activeLayerId = layer.id; renderLayersPanel(false); updateViewControls(); });
       row.append(grip, visBtn, lockBtn, alphaBtn, thumb, nameEl, opEl);
       layersListEl.appendChild(row);
     }
 
     const active = doc.getActiveLayer();
     const pct = active ? Math.round(active.opacity * 100) : 100;
-    layerOpSlider.value = String(pct);
-    layerOpNum.value = String(pct);
-    layerOpSlider.disabled = !active;
-    layerOpNum.disabled = !active;
+    layerOpSlider.value = String(pct); layerOpNum.value = String(pct);
+    layerOpSlider.disabled = !active; layerOpNum.disabled = !active;
     layerDelBtn.disabled = doc.layers.length <= 1;
     updateUndoButtons();
   }
 
-  // Layer opacity slider: 1 drag = 1 undo step (L6)
   let opDragStartValue = null;
-  layerOpSlider.addEventListener('pointerdown', function () {
-    const active = doc.getActiveLayer();
-    opDragStartValue = active ? active.opacity : null;
-  });
-  layerOpSlider.addEventListener('input', function () {
-    const active = doc.getActiveLayer();
-    if (!active) return;
-    if (opDragStartValue === null) opDragStartValue = active.opacity;
+  layerOpSlider.addEventListener('pointerdown', () => { const a = doc.getActiveLayer(); opDragStartValue = a ? a.opacity : null; });
+  layerOpSlider.addEventListener('input', () => {
+    const a = doc.getActiveLayer(); if (!a) return;
+    if (opDragStartValue === null) opDragStartValue = a.opacity;
     const val = Math.max(0, Math.min(100, parseInt(layerOpSlider.value, 10) || 0));
-    active.opacity = val / 100;
-    layerOpNum.value = String(val);
-    const rowOp = layersListEl.querySelector(`[data-layer-id="${active.id}"] .layer-op-text`);
-    if (rowOp) rowOp.textContent = val + '%';
+    a.opacity = val / 100; layerOpNum.value = String(val);
+    const ro = layersListEl.querySelector(`[data-layer-id="${a.id}"] .layer-op-text`);
+    if (ro) ro.textContent = val + '%';
     doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
     flushDirtyDocument();
   });
-  layerOpSlider.addEventListener('change', function () {
-    const active = doc.getActiveLayer();
-    if (!active) return;
+  layerOpSlider.addEventListener('change', () => {
+    const a = doc.getActiveLayer(); if (!a) return;
     const newOp = Math.max(0, Math.min(100, parseInt(layerOpSlider.value, 10) || 0)) / 100;
-    const oldOp = opDragStartValue !== null ? opDragStartValue : active.opacity;
+    const oldOp = opDragStartValue !== null ? opDragStartValue : a.opacity;
     opDragStartValue = null;
-    if (oldOp !== newOp) {
-      history.setLayerProp(active.id, 'opacity', newOp, oldOp);
-      flushDirtyDocument();
-      renderLayersPanel(false);
-    }
+    if (oldOp !== newOp) { history.setLayerProp(a.id, 'opacity', newOp, oldOp); flushDirtyDocument(); renderLayersPanel(false); }
   });
-  layerOpNum.addEventListener('change', function () {
-    const active = doc.getActiveLayer();
-    if (!active) return;
+  layerOpNum.addEventListener('change', () => {
+    const a = doc.getActiveLayer(); if (!a) return;
     const val = Math.max(0, Math.min(100, parseInt(layerOpNum.value, 10) || 0));
-    history.setLayerProp(active.id, 'opacity', val / 100);
-    flushDirtyDocument();
-    renderLayersPanel(false);
+    history.setLayerProp(a.id, 'opacity', val / 100); flushDirtyDocument(); renderLayersPanel(false);
   });
 
-  // Layer toolbar buttons
-  layerAddBtn.addEventListener('click', function () {
-    const lay = history.addLayerAboveActive();
-    flushDirtyDocument();
-    updateThumbnail(lay.id);
-    renderLayersPanel(false);
-    updateViewControls();
-  });
-  layerDupBtn.addEventListener('click', function () {
-    const lay = history.duplicateActiveLayer();
-    if (!lay) return;
-    flushDirtyDocument();
-    updateThumbnail(lay.id);
-    renderLayersPanel(false);
-    updateViewControls();
-  });
-  layerClearBtn.addEventListener('click', function () {
-    const res = history.clearActiveLayer();
-    if (!res.ok) {
-      showNotice(res.reason, res.layerId);
-      return;
-    }
-    if (res.changed) {
-      flushDirtyDocument();
-      updateThumbnail(res.layerId);
-      renderLayersPanel(false);
-    }
-  });
-  layerDelBtn.addEventListener('click', function () {
-    if (doc.layers.length <= 1) {
-      showNotice('Cannot delete the last remaining layer');
-      return;
-    }
-    const res = history.deleteActiveLayer();
-    if (res.ok) {
-      flushDirtyDocument();
-      renderLayersPanel(false);
-      updateViewControls();
-    }
-  });
+  layerAddBtn.addEventListener('click', () => { const l = history.addLayerAboveActive(); flushDirtyDocument(); updateThumbnail(l.id); renderLayersPanel(false); updateViewControls(); });
+  layerDupBtn.addEventListener('click', () => { const l = history.duplicateActiveLayer(); if (!l) return; flushDirtyDocument(); updateThumbnail(l.id); renderLayersPanel(false); updateViewControls(); });
+  layerClearBtn.addEventListener('click', () => { const r = history.clearActiveLayer(); if (!r.ok) { showNotice(r.reason, r.layerId); return; } if (r.changed) { flushDirtyDocument(); updateThumbnail(r.layerId); renderLayersPanel(false); } });
+  layerDelBtn.addEventListener('click', () => { if (doc.layers.length <= 1) { showNotice('Cannot delete the last remaining layer'); return; } if (history.deleteActiveLayer().ok) { flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); } });
 
   function doUndo() {
-    const res = history.undo();
-    if (!res) return;
+    const res = history.undo(); if (!res) return;
     flushDirtyDocument();
     for (const id of res.dirtyLayerIds) updateThumbnail(id);
-    renderLayersPanel(false);
-    updateViewControls();
+    renderLayersPanel(false); updateViewControls();
   }
   function doRedo() {
-    const res = history.redo();
-    if (!res) return;
+    const res = history.redo(); if (!res) return;
     flushDirtyDocument();
     for (const id of res.dirtyLayerIds) updateThumbnail(id);
-    renderLayersPanel(false);
-    updateViewControls();
+    renderLayersPanel(false); updateViewControls();
   }
   undoBtn.addEventListener('click', doUndo);
   redoBtn.addEventListener('click', doRedo);
 
-  // Import PNG / JPEG as a new layer
-  importBtn.addEventListener('click', function () { importFileInput.click(); });
-  importFileInput.addEventListener('change', function () {
-    const file = importFileInput.files && importFileInput.files[0];
-    if (!file) return;
+  importBtn.addEventListener('click', () => importFileInput.click());
+  importFileInput.addEventListener('change', () => {
+    const file = importFileInput.files && importFileInput.files[0]; if (!file) return;
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = function () {
+    img.onload = () => {
       URL.revokeObjectURL(url);
-      const baseName = file.name.replace(/\.[^.]+$/, '') || 'Imported';
-      const lay = history.importImageAsLayer(img, baseName);
-      flushDirtyDocument();
-      updateThumbnail(lay.id);
-      renderLayersPanel(false);
-      updateViewControls();
+      const lay = history.importImageAsLayer(img, file.name.replace(/\.[^.]+$/, '') || 'Imported');
+      flushDirtyDocument(); updateThumbnail(lay.id); renderLayersPanel(false); updateViewControls();
     };
-    img.onerror = function () {
-      URL.revokeObjectURL(url);
-      showNotice('Could not load image file');
-    };
-    img.src = url;
-    importFileInput.value = '';
+    img.onerror = () => { URL.revokeObjectURL(url); showNotice('Could not load image file'); };
+    img.src = url; importFileInput.value = '';
   });
 
-  // Export PNG (on paper or with transparency)
   function exportPngBlob(includePaper) {
-    return new Promise(function (resolve, reject) {
-      let targetCanvas;
+    return new Promise((resolve, reject) => {
+      let target;
       if (includePaper) {
         doc.syncToCanvas(docCtx, scratch256, { x: 0, y: 0, w: doc.width, h: doc.height }, true);
         doc.consumeDirty();
-        targetCanvas = docCanvas;
+        target = docCanvas;
       } else {
-        targetCanvas = document.createElement('canvas');
-        targetCanvas.width = doc.width;
-        targetCanvas.height = doc.height;
-        const eCtx = targetCanvas.getContext('2d', { alpha: true });
-        const eScratch = eCtx.createImageData(Doc.CHUNK_SIZE, Doc.CHUNK_SIZE);
-        doc.syncToCanvas(eCtx, eScratch, { x: 0, y: 0, w: doc.width, h: doc.height }, false);
+        target = document.createElement('canvas');
+        target.width = doc.width; target.height = doc.height;
+        const eCtx = target.getContext('2d', { alpha: true });
+        doc.syncToCanvas(eCtx, eCtx.createImageData(Doc.CHUNK_SIZE, Doc.CHUNK_SIZE), { x: 0, y: 0, w: doc.width, h: doc.height }, false);
       }
-      targetCanvas.toBlob(function (blob) {
-        if (blob) resolve(blob);
-        else reject(new Error('toBlob returned null'));
-      }, 'image/png');
+      target.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/png');
     });
   }
-
   function triggerDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const a = document.createElement('a'); a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-
-  exportBtn.addEventListener('click', function (ev) {
-    ev.stopPropagation();
-    exportMenu.classList.toggle('open');
-  });
-  document.addEventListener('click', function () { exportMenu.classList.remove('open'); });
-  exportPaperBtn.addEventListener('click', function () {
-    exportMenu.classList.remove('open');
-    exportPngBlob(true).then(b => triggerDownload(b, 'painting-on-paper.png'));
-  });
-  exportTransBtn.addEventListener('click', function () {
-    exportMenu.classList.remove('open');
-    exportPngBlob(false).then(b => triggerDownload(b, 'painting-transparent.png'));
-  });
+  exportBtn.addEventListener('click', ev => { ev.stopPropagation(); exportMenu.classList.toggle('open'); });
+  document.addEventListener('click', () => exportMenu.classList.remove('open'));
+  exportPaperBtn.addEventListener('click', () => { exportMenu.classList.remove('open'); exportPngBlob(true).then(b => triggerDownload(b, 'painting-on-paper.png')); });
+  exportTransBtn.addEventListener('click', () => { exportMenu.classList.remove('open'); exportPngBlob(false).then(b => triggerDownload(b, 'painting-transparent.png')); });
 
   function renderViewFull() {
     const ctx = display.ctx;
-    const vw = viewCanvas.width;
-    const vh = viewCanvas.height;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#181c22';
-    ctx.fillRect(0, 0, vw, vh);
-
+    ctx.fillRect(0, 0, viewCanvas.width, viewCanvas.height);
     const m = view.getMatrix();
     ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
     const smooth = view.shouldSmooth();
@@ -516,12 +732,9 @@
     const ctx = display.ctx;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.beginPath();
-    ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h);
-    ctx.clip();
+    ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h); ctx.clip();
     ctx.fillStyle = '#181c22';
     ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
-
     const m = view.getMatrix();
     ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
     const smooth = view.shouldSmooth();
@@ -542,50 +755,31 @@
     const pctText = view.formatZoomPercent();
     let matched = false;
     for (let i = 0; i < zoomSelect.options.length; i++) {
-      if (Math.abs(parseFloat(zoomSelect.options[i].value) - view.zoom) < 0.004) {
-        zoomSelect.selectedIndex = i;
-        matched = true;
-        break;
-      }
+      if (Math.abs(parseFloat(zoomSelect.options[i].value) - view.zoom) < 0.004) { zoomSelect.selectedIndex = i; matched = true; break; }
     }
     if (!matched) {
       let custom = zoomSelect.querySelector('option[data-custom="1"]');
-      if (!custom) {
-        custom = document.createElement('option');
-        custom.setAttribute('data-custom', '1');
-        zoomSelect.appendChild(custom);
-      }
-      custom.value = String(view.zoom);
-      custom.textContent = pctText;
-      zoomSelect.value = custom.value;
+      if (!custom) { custom = document.createElement('option'); custom.setAttribute('data-custom', '1'); zoomSelect.appendChild(custom); }
+      custom.value = String(view.zoom); custom.textContent = pctText; zoomSelect.value = custom.value;
     }
-
     if (document.activeElement !== angleInput) {
-      const rounded = Math.abs(view.angleDeg - Math.round(view.angleDeg)) < 1e-4
-        ? Math.round(view.angleDeg) : Number(view.angleDeg.toFixed(1));
+      const rounded = Math.abs(view.angleDeg - Math.round(view.angleDeg)) < 1e-4 ? Math.round(view.angleDeg) : Number(view.angleDeg.toFixed(1));
       angleInput.value = rounded + '°';
     }
-
     flipHBtn.classList.toggle('active', view.flipH);
     flipVBtn.classList.toggle('active', view.flipV);
+    if (view.flipH && view.flipV) { mirrorBadge.textContent = 'View mirrored: left to right & top to bottom'; mirrorBadge.style.display = 'block'; }
+    else if (view.flipH) { mirrorBadge.textContent = 'View mirrored: left to right'; mirrorBadge.style.display = 'block'; }
+    else if (view.flipV) { mirrorBadge.textContent = 'View mirrored: top to bottom'; mirrorBadge.style.display = 'block'; }
+    else { mirrorBadge.style.display = 'none'; }
 
-    if (view.flipH && view.flipV) {
-      mirrorBadge.textContent = 'View mirrored: left to right & top to bottom';
-      mirrorBadge.style.display = 'block';
-    } else if (view.flipH) {
-      mirrorBadge.textContent = 'View mirrored: left to right';
-      mirrorBadge.style.display = 'block';
-    } else if (view.flipV) {
-      mirrorBadge.textContent = 'View mirrored: top to bottom';
-      mirrorBadge.style.display = 'block';
-    } else {
-      mirrorBadge.style.display = 'none';
-    }
-
+    const cfg = activeBrushConfig();
+    const isErasing = currentBrushId === 'eraser' || eraseMode;
     const parts = [pctText, angleInput.value];
     if (view.flipH) parts.push('flipped H');
     if (view.flipV) parts.push('flipped V');
     const active = doc.getActiveLayer();
+    parts.push(`${cfg.label} ${Math.round(cfg.size)}px (${isErasing ? 'Erasing' : 'Painting'})`);
     parts.push('Layer "' + (active ? active.name : 'none') + '"');
     parts.push('document ' + doc.width + ' × ' + doc.height);
     statusBar.textContent = parts.join(' · ');
@@ -600,128 +794,73 @@
 
   function drawOverlayAtView(vx, vy) {
     clearOverlay();
-    const r = Math.max(2, (brushSize * 0.5) * view.zoom);
+    const cfg = activeBrushConfig();
+    const r = Math.max(2, (cfg.size * 0.5) * view.zoom);
     const lw = Math.max(1, window.devicePixelRatio || 1);
     overlayCtx.save();
-    overlayCtx.beginPath();
-    overlayCtx.arc(vx, vy, r, 0, Math.PI * 2);
-    overlayCtx.lineWidth = lw;
-    overlayCtx.strokeStyle = 'rgba(255,255,255,0.85)';
-    overlayCtx.stroke();
-    overlayCtx.beginPath();
-    overlayCtx.arc(vx, vy, Math.max(1, r - lw), 0, Math.PI * 2);
-    overlayCtx.strokeStyle = 'rgba(20,24,30,0.85)';
-    overlayCtx.stroke();
+    overlayCtx.beginPath(); overlayCtx.arc(vx, vy, r, 0, Math.PI * 2);
+    overlayCtx.lineWidth = lw; overlayCtx.strokeStyle = 'rgba(255,255,255,0.85)'; overlayCtx.stroke();
+    overlayCtx.beginPath(); overlayCtx.arc(vx, vy, Math.max(1, r - lw), 0, Math.PI * 2);
+    overlayCtx.strokeStyle = 'rgba(20,24,30,0.85)'; overlayCtx.stroke();
     overlayCtx.restore();
     const pad = Math.ceil(r + lw + 4);
-    const bx = Math.max(0, Math.floor(vx - pad));
-    const by = Math.max(0, Math.floor(vy - pad));
-    lastOverlayBounds = {
-      x: bx, y: by,
-      w: Math.min(overlayCanvas.width - bx, pad * 2 + 2),
-      h: Math.min(overlayCanvas.height - by, pad * 2 + 2)
-    };
+    const bx = Math.max(0, Math.floor(vx - pad)), by = Math.max(0, Math.floor(vy - pad));
+    lastOverlayBounds = { x: bx, y: by, w: Math.min(overlayCanvas.width - bx, pad * 2 + 2), h: Math.min(overlayCanvas.height - by, pad * 2 + 2) };
   }
 
-  function stampSampleInDoc(docX, docY, pressure, docAzimuth, altitude, activeBrush) {
-    const p = Math.max(0, Math.min(1, pressure));
-    if (activeBrush === 'pencil') {
-      const base = brushSize * (0.15 + 0.85 * p);
-      const tiltFrac = Math.max(0, Math.min(1, 1 - altitude / (Math.PI * 0.5)));
-      const ry = Math.max(1, base * 0.35);
-      const rx = ry * (1 + tiltFrac * 2.0);
-      doc.stampMaskEllipse(docX, docY, rx, ry, docAzimuth, 1.0, 0.35);
-      return Math.max(0.5, 0.15 * (ry * 2));
-    }
-    const diam = brushSize * (0.1 + 0.9 * p);
-    doc.stampMaskRound(docX, docY, diam * 0.5, 1.0, 1.0);
-    return Math.max(0.5, 0.15 * diam);
-  }
-
-  let activeStrokeBrush = 'round';
-  function handlePaintSample(ev, isDown, isUp) {
+  function sampleFromEvent(ev, isUp) {
     const vPt = display.clientToDoc(ev.clientX, ev.clientY);
     const dPt = view.viewToDoc(vPt.x, vPt.y);
     const angles = U.extractAngles(ev);
     const docAz = view.viewAzimuthToDoc(angles.azimuth);
     const p = ev.pointerType === 'mouse' ? (isUp ? 0 : 0.5) : (Number.isFinite(ev.pressure) ? ev.pressure : 0);
-
-    if (isDown) {
-      const isPenEraserEnd = U.isEraser(ev);
-      const willErase = isPenEraserEnd || currentBrush === 'eraser' || eraseMode;
-      const perm = history.checkEditPermission(willErase ? 'erase' : 'paint');
-      if (!perm.ok) {
-        showNotice(perm.reason, perm.layerId);
-        return false;
-      }
-      activeStrokeBrush = isPenEraserEnd ? 'eraser' : currentBrush;
-      doc.beginStroke({ color: brushColor, opacity: 1.0, erase: willErase, blend: 'max' });
-      strokeCarry = 0;
-      strokeLastStep = stampSampleInDoc(dPt.x, dPt.y, p, docAz, angles.altitude, activeStrokeBrush);
-      lastStrokeDocPt = { x: dPt.x, y: dPt.y, p, docAz, alt: angles.altitude };
-    } else if (isUp) {
-      if (p > 0 && lastStrokeDocPt) {
-        walkStrokeSegment(lastStrokeDocPt, { x: dPt.x, y: dPt.y, p, docAz, alt: angles.altitude });
-      }
-      const res = history.commitActiveStroke();
-      lastStrokeDocPt = null;
-      if (res.layerId !== null) updateThumbnail(res.layerId);
-      updateUndoButtons();
-    } else if (lastStrokeDocPt) {
-      const next = { x: dPt.x, y: dPt.y, p, docAz, alt: angles.altitude };
-      walkStrokeSegment(lastStrokeDocPt, next);
-      lastStrokeDocPt = next;
-    }
-    drawOverlayAtView(vPt.x, vPt.y);
-    return true;
+    return {
+      x: dPt.x, y: dPt.y, vx: vPt.x, vy: vPt.y,
+      pressure: p,
+      azimuth: docAz,
+      altitude: angles.altitude,
+      timeMs: performance.now(),
+      eraser: U.isEraser(ev)
+    };
   }
 
-  function walkStrokeSegment(a, b) {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const len = Math.hypot(dx, dy);
-    if (len <= 1e-12) return;
-    let walked = 0;
-    while (true) {
-      const need = strokeLastStep - strokeCarry;
-      if (walked + need <= len + 1e-12) {
-        walked += need;
-        strokeCarry = 0;
-        const t = Math.min(1, walked / len);
-        const px = a.x + dx * t, py = a.y + dy * t;
-        const pp = a.p + (b.p - a.p) * t;
-        const alt = a.alt + (b.alt - a.alt) * t;
-        let diff = b.docAz - a.docAz;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        const az = a.docAz + diff * t;
-        strokeLastStep = stampSampleInDoc(px, py, pp, az, alt, activeStrokeBrush);
-      } else {
-        strokeCarry += (len - walked);
-        break;
-      }
+  function handlePaintSample(ev, isDown, isUp) {
+    const s = sampleFromEvent(ev, isUp);
+    if (isDown) {
+      const isPenEraserEnd = s.eraser;
+      const strokeCfg = isPenEraserEnd ? brushConfigs.eraser : activeBrushConfig();
+      const willErase = isPenEraserEnd || strokeCfg.id === 'eraser' || eraseMode;
+      const perm = history.checkEditPermission(willErase ? 'erase' : 'paint');
+      if (!perm.ok) { showNotice(perm.reason, perm.layerId); return false; }
+      const pt = engine.begin(s, strokeCfg, { color: brushColor, erase: willErase });
+      lastLiveRawP = pt.smoothedPressure; lastLiveCurvedP = pt.curvedPressure;
+    } else if (isUp) {
+      const res = engine.end(s, () => history.commitActiveStroke());
+      if (res && res.layerId !== null) updateThumbnail(res.layerId);
+      updateUndoButtons();
+    } else if (engine.active) {
+      const pt = engine.move(s);
+      if (pt) { lastLiveRawP = pt.smoothedPressure; lastLiveCurvedP = pt.curvedPressure; }
     }
+    drawOverlayAtView(s.vx, s.vy);
+    if (bsBackdrop.classList.contains('open')) renderCurveEditor();
+    return true;
   }
 
   function onPointerDown(ev) {
     if (ev.pointerType === 'touch') return;
     if (activePointerId !== null && ev.pointerId !== activePointerId) return;
     if (!U.isInContact(ev)) return;
-
     try { viewCanvas.setPointerCapture(ev.pointerId); } catch (_) {}
     const vPt = display.clientToDoc(ev.clientX, ev.clientY);
-
     if (spaceDown || ev.button === 1) {
-      activePointerId = ev.pointerId;
-      activeMode = 'pan';
-      lastPanViewX = vPt.x;
-      lastPanViewY = vPt.y;
+      activePointerId = ev.pointerId; activeMode = 'pan';
+      lastPanViewX = vPt.x; lastPanViewY = vPt.y;
       viewCanvas.classList.add('panning');
       return;
     }
-
     if (handlePaintSample(ev, true, false)) {
-      activePointerId = ev.pointerId;
-      activeMode = 'paint';
+      activePointerId = ev.pointerId; activeMode = 'paint';
       flushDirtyDocument();
     }
   }
@@ -730,36 +869,27 @@
     if (ev.pointerType === 'touch') return;
     if (activePointerId !== null && ev.pointerId !== activePointerId) return;
     const list = U.getCoalescedOrSelf(ev);
-
     if (activeMode === 'pan') {
       const vPt = display.clientToDoc(ev.clientX, ev.clientY);
       view.panBy(vPt.x - lastPanViewX, vPt.y - lastPanViewY);
       lastPanViewX = vPt.x; lastPanViewY = vPt.y;
-      renderViewFull();
-      updateViewControls();
+      renderViewFull(); updateViewControls();
       return;
     }
-
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
       const contact = U.isInContact(s);
       if (activeMode === 'paint') {
-        if (contact) {
-          handlePaintSample(s, false, false);
-        } else {
-          handlePaintSample(s, false, true);
-          activeMode = null;
-          activePointerId = null;
-        }
+        if (contact) handlePaintSample(s, false, false);
+        else { handlePaintSample(s, false, true); activeMode = null; activePointerId = null; }
       } else if (contact) {
+        if (suppressPaintUntilUp) return;
         if (spaceDown) {
-          activePointerId = s.pointerId;
-          activeMode = 'pan';
+          activePointerId = s.pointerId; activeMode = 'pan';
           const vp = display.clientToDoc(s.clientX, s.clientY);
           lastPanViewX = vp.x; lastPanViewY = vp.y;
         } else if (handlePaintSample(s, true, false)) {
-          activePointerId = s.pointerId;
-          activeMode = 'paint';
+          activePointerId = s.pointerId; activeMode = 'paint';
         }
       } else {
         const vp = display.clientToDoc(s.clientX, s.clientY);
@@ -772,25 +902,16 @@
   function onPointerUp(ev) {
     if (ev.pointerType === 'touch') return;
     if (activePointerId !== ev.pointerId) return;
-    if (activeMode === 'paint') {
-      handlePaintSample(ev, false, true);
-      flushDirtyDocument();
-    } else if (activeMode === 'pan') {
-      viewCanvas.classList.remove('panning');
-    }
-    activeMode = null;
-    activePointerId = null;
+    if (activeMode === 'paint') { handlePaintSample(ev, false, true); flushDirtyDocument(); }
+    else if (activeMode === 'pan') viewCanvas.classList.remove('panning');
+    activeMode = null; activePointerId = null;
   }
 
   function onPointerCancel(ev) {
     if (activePointerId !== ev.pointerId) return;
-    if (activeMode === 'paint') {
-      doc.cancelStroke();
-      flushDirtyDocument();
-    }
+    if (activeMode === 'paint') { engine.cancel(); flushDirtyDocument(); }
     viewCanvas.classList.remove('panning');
-    activeMode = null;
-    activePointerId = null;
+    activeMode = null; activePointerId = null;
     clearOverlay();
   }
 
@@ -798,100 +919,64 @@
   viewCanvas.addEventListener('pointermove', onPointerMove);
   viewCanvas.addEventListener('pointerup', onPointerUp);
   viewCanvas.addEventListener('pointercancel', onPointerCancel);
-  viewCanvas.addEventListener('lostpointercapture', function (ev) {
-    if (activeMode !== null && activePointerId === ev.pointerId) onPointerCancel(ev);
-  });
-  viewCanvas.addEventListener('pointerleave', function () { if (activeMode === null) clearOverlay(); });
-  viewCanvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  viewCanvas.addEventListener('wheel', function (ev) {
+  viewCanvas.addEventListener('lostpointercapture', ev => { if (activeMode !== null && activePointerId === ev.pointerId) onPointerCancel(ev); });
+  viewCanvas.addEventListener('pointerleave', () => { if (activeMode === null) clearOverlay(); });
+  viewCanvas.addEventListener('contextmenu', e => e.preventDefault());
+  viewCanvas.addEventListener('wheel', ev => {
     ev.preventDefault();
     const vPt = display.clientToDoc(ev.clientX, ev.clientY);
     view.setZoomAbout(view.zoom * Math.pow(1.0015, -ev.deltaY), vPt.x, vPt.y);
-    renderViewFull();
-    updateViewControls();
+    renderViewFull(); updateViewControls();
   }, { passive: false });
 
-  function viewCenter() { return { x: viewCanvas.width * 0.5, y: viewCanvas.height * 0.5 }; }
-  fitBtn.addEventListener('click', function () {
-    view.fitDocument(doc.width, doc.height, viewCanvas.width, viewCanvas.height);
-    renderViewFull(); updateViewControls();
-  });
-  actualBtn.addEventListener('click', function () {
-    view.setActualPixels(viewCanvas.width, viewCanvas.height);
-    renderViewFull(); updateViewControls();
-  });
-  zoomOutBtn.addEventListener('click', function () {
-    const c = viewCenter(); view.stepZoomOut(c.x, c.y); renderViewFull(); updateViewControls();
-  });
-  zoomInBtn.addEventListener('click', function () {
-    const c = viewCenter(); view.stepZoomIn(c.x, c.y); renderViewFull(); updateViewControls();
-  });
-  zoomSelect.addEventListener('change', function () {
-    const z = parseFloat(zoomSelect.value);
-    if (Number.isFinite(z) && z > 0) { const c = viewCenter(); view.setZoomAbout(z, c.x, c.y); renderViewFull(); updateViewControls(); }
-  });
-  rotCcwBtn.addEventListener('click', function () {
-    const c = viewCenter(); view.stepRotateAbout(-15, c.x, c.y); renderViewFull(); updateViewControls();
-  });
-  rotCwBtn.addEventListener('click', function () {
-    const c = viewCenter(); view.stepRotateAbout(15, c.x, c.y); renderViewFull(); updateViewControls();
-  });
-  angleInput.addEventListener('change', function () {
-    const v = parseFloat(angleInput.value);
-    if (Number.isFinite(v)) { const c = viewCenter(); view.setAngleAbout(v, c.x, c.y); renderViewFull(); }
-    updateViewControls();
-  });
-  angleInput.addEventListener('dblclick', function () {
-    const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls();
-  });
-  flipHBtn.addEventListener('click', function () {
-    const c = viewCenter(); view.toggleFlipHAbout(c.x, c.y); renderViewFull(); updateViewControls();
-  });
-  flipVBtn.addEventListener('click', function () {
-    const c = viewCenter(); view.toggleFlipVAbout(c.x, c.y); renderViewFull(); updateViewControls();
-  });
+  // Live airbrush animation-frame clock (sprays even while pen holds still — T1, M36)
+  function rafTick(now) {
+    if (engine.active && engine.config && engine.config.id === 'airbrush') {
+      if (engine.advanceAirbrushClock(now) > 0) flushDirtyDocument();
+    }
+    requestAnimationFrame(rafTick);
+  }
+  requestAnimationFrame(rafTick);
 
-  brushButtons.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      if (btn.disabled) return;
-      currentBrush = btn.getAttribute('data-brush');
-      brushButtons.forEach(b => b.classList.toggle('active', b === btn));
-      paintModeRow.style.display = currentBrush === 'eraser' ? 'none' : 'flex';
-    });
-  });
-  paintModeRadios.forEach(function (r) {
-    r.addEventListener('change', function () {
-      if (r.checked) eraseMode = r.value === 'erase';
-    });
-  });
+  function viewCenter() { return { x: viewCanvas.width * 0.5, y: viewCanvas.height * 0.5 }; }
+  fitBtn.addEventListener('click', () => { view.fitDocument(doc.width, doc.height, viewCanvas.width, viewCanvas.height); renderViewFull(); updateViewControls(); });
+  actualBtn.addEventListener('click', () => { view.setActualPixels(viewCanvas.width, viewCanvas.height); renderViewFull(); updateViewControls(); });
+  zoomOutBtn.addEventListener('click', () => { const c = viewCenter(); view.stepZoomOut(c.x, c.y); renderViewFull(); updateViewControls(); });
+  zoomInBtn.addEventListener('click', () => { const c = viewCenter(); view.stepZoomIn(c.x, c.y); renderViewFull(); updateViewControls(); });
+  zoomSelect.addEventListener('change', () => { const z = parseFloat(zoomSelect.value); if (Number.isFinite(z) && z > 0) { const c = viewCenter(); view.setZoomAbout(z, c.x, c.y); renderViewFull(); updateViewControls(); } });
+  rotCcwBtn.addEventListener('click', () => { const c = viewCenter(); view.stepRotateAbout(-15, c.x, c.y); renderViewFull(); updateViewControls(); });
+  rotCwBtn.addEventListener('click', () => { const c = viewCenter(); view.stepRotateAbout(15, c.x, c.y); renderViewFull(); updateViewControls(); });
+  angleInput.addEventListener('change', () => { const v = parseFloat(angleInput.value); if (Number.isFinite(v)) { const c = viewCenter(); view.setAngleAbout(v, c.x, c.y); renderViewFull(); } updateViewControls(); });
+  angleInput.addEventListener('dblclick', () => { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); });
+  flipHBtn.addEventListener('click', () => { const c = viewCenter(); view.toggleFlipHAbout(c.x, c.y); renderViewFull(); updateViewControls(); });
+  flipVBtn.addEventListener('click', () => { const c = viewCenter(); view.toggleFlipVAbout(c.x, c.y); renderViewFull(); updateViewControls(); });
+
+  brushButtons.forEach(btn => btn.addEventListener('click', () => {
+    currentBrushId = btn.getAttribute('data-brush');
+    syncBrushControls();
+  }));
+  paintModeRadios.forEach(r => r.addEventListener('change', () => {
+    if (r.checked) { eraseMode = r.value === 'erase'; updateViewControls(); }
+  }));
 
   function isTextFocused() {
     const el = document.activeElement;
-    if (!el) return false;
-    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
+    return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'));
   }
   function toggleCanvasOnly() { shell.classList.toggle('canvas-only'); }
 
-  window.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && dragLayerId !== null) {
-      dragLayerId = null; dragTargetIndex = null;
-      layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below'));
-      return;
+  window.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') {
+      if (bsBackdrop.classList.contains('open')) { ev.preventDefault(); closeBrushSettings(); return; }
+      if (dragLayerId !== null) {
+        dragLayerId = null; dragTargetIndex = null;
+        layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below'));
+        return;
+      }
     }
-    if (ev.key === 'Tab') {
-      if (isTextFocused()) return;
-      ev.preventDefault();
-      toggleCanvasOnly();
-      return;
-    }
+    if (ev.key === 'Tab') { if (isTextFocused()) return; ev.preventDefault(); toggleCanvasOnly(); return; }
     if (isTextFocused()) return;
-
-    if (ev.code === 'Space') {
-      ev.preventDefault();
-      spaceDown = true;
-      viewCanvas.classList.add('panning');
-      return;
-    }
+    if (ev.code === 'Space') { ev.preventDefault(); spaceDown = true; viewCanvas.classList.add('panning'); return; }
     if (ev.ctrlKey || ev.metaKey) {
       const k = ev.key.toLowerCase();
       if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); doUndo(); }
@@ -906,18 +991,18 @@
     else if (ev.key === '6') rotCwBtn.click();
     else if (ev.key === '5') { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); }
     else if (ev.key === 'm' || ev.key === 'M') flipHBtn.click();
+    else if (ev.key === '[') { activeBrushConfig().size = Math.max(1, activeBrushConfig().size - 2); syncBrushControls(); }
+    else if (ev.key === ']') { activeBrushConfig().size = Math.min(200, activeBrushConfig().size + 2); syncBrushControls(); }
   });
 
-  window.addEventListener('keyup', function (ev) {
-    if (ev.code === 'Space') {
-      spaceDown = false;
-      if (activeMode !== 'pan') viewCanvas.classList.remove('panning');
-    }
+  window.addEventListener('keyup', ev => {
+    if (ev.code === 'Space') { spaceDown = false; if (activeMode !== 'pan') viewCanvas.classList.remove('panning'); }
   });
 
   function replaceDocument(newDoc, newHistory) {
     doc = newDoc;
     history = newHistory || new H.HistoryManager(doc);
+    engine.setDocument(doc);
     thumbCache.clear();
     docCanvas.width = doc.width;
     docCanvas.height = doc.height;
@@ -933,17 +1018,11 @@
     const d9 = new Doc.PainterDocument(patchW, patchH, { initialLayers: 1 });
     const px = d9.layers[0].pixels;
     let seed = 987654321;
-    function rndByte() {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return (seed >>> 24) & 255;
-    }
-    for (let y = 0; y < patchH; y++) {
-      for (let x = 0; x < patchW; x++) {
-        const off = (y * patchW + x) * 4;
-        const border = x === 0 || y === 0 || x === patchW - 1 || y === patchH - 1;
-        if (border) { px[off] = 255; px[off + 1] = 0; px[off + 2] = 255; px[off + 3] = 255; }
-        else { px[off] = rndByte(); px[off + 1] = rndByte(); px[off + 2] = rndByte(); px[off + 3] = 255; }
-      }
+    function rndByte() { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 24) & 255; }
+    for (let y = 0; y < patchH; y++) for (let x = 0; x < patchW; x++) {
+      const o = (y * patchW + x) * 4;
+      if (x === 0 || y === 0 || x === patchW - 1 || y === patchH - 1) { px[o] = 255; px[o + 1] = 0; px[o + 2] = 255; px[o + 3] = 255; }
+      else { px[o] = rndByte(); px[o + 1] = rndByte(); px[o + 2] = rndByte(); px[o + 3] = 255; }
     }
     replaceDocument(d9);
     view.angleDeg = 0; view.flipH = false; view.flipV = false;
@@ -957,11 +1036,7 @@
     const r = viewCanvas.getBoundingClientRect();
     return {
       left: r.left, top: r.top, panX: view.panX, panY: view.panY, patchW, patchH, dpr: window.devicePixelRatio,
-      expectedRgbaBase64: (function () {
-        let bin = '';
-        for (let i = 0; i < px.length; i++) bin += String.fromCharCode(px[i]);
-        return btoa(bin);
-      })()
+      expectedRgbaBase64: (function () { let b = ''; for (let i = 0; i < px.length; i++) b += String.fromCharCode(px[i]); return btoa(b); })()
     };
   };
 
@@ -974,22 +1049,21 @@
   };
 
   global.__stage2App = {
-    display, view, viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256, canvasNotice,
-    getDoc: function () { return doc; },
-    getHistory: function () { return history; },
+    display, view, engine, brushConfigs, viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256,
+    curveCanvas, previewCanvas, bsBackdrop, canvasNotice,
+    getDoc: () => doc,
+    getHistory: () => history,
+    getBrushId: () => currentBrushId,
+    activeBrushConfig,
     replaceDocument, renderViewFull, renderViewDirtyDocRect, flushDirtyDocument,
     updateViewControls, renderLayersPanel, updateThumbnail, toggleCanvasOnly,
-    exportPngBlob, doUndo, doRedo,
-    setThumbnailsEnabled: function (v) { thumbnailsEnabled = Boolean(v); },
-    getThumbCanvas: function (layerId) { return thumbCache.get(layerId) || null; },
-    setBrush: function (name) {
-      currentBrush = name;
-      brushButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-brush') === name));
-      paintModeRow.style.display = name === 'eraser' ? 'none' : 'flex';
-    },
-    setEraseMode: function (v) { eraseMode = Boolean(v); },
-    setBrushSize: function (sz) { brushSize = sz; },
-    setBrushColor: function (c) { brushColor = { r: c.r, g: c.g, b: c.b }; }
+    exportPngBlob, doUndo, doRedo, openBrushSettings, closeBrushSettings, syncBrushControls,
+    setThumbnailsEnabled: v => { thumbnailsEnabled = Boolean(v); },
+    getThumbCanvas: id => thumbCache.get(id) || null,
+    setBrush: id => { currentBrushId = id; syncBrushControls(); },
+    setEraseMode: v => { eraseMode = Boolean(v); paintModeRadios.forEach(r => r.checked = (r.value === (eraseMode ? 'erase' : 'paint'))); updateViewControls(); },
+    setBrushSize: sz => { activeBrushConfig().size = sz; syncBrushControls(); },
+    setBrushColor: c => { brushColor = { r: c.r, g: c.g, b: c.b }; }
   };
   global.__penAppReady = true;
 })(window);

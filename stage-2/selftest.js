@@ -22,6 +22,8 @@
     const V = global.PenKernel.view;
     const Doc = global.PenKernel.document;
     const H = global.PenKernel.history;
+    const P = global.PenKernel.pressure;
+    const PB = global.PenKernel.painterBrush;
     const viewCanvas = app.viewCanvas;
     const display = app.display;
 
@@ -476,6 +478,217 @@
       app.renderViewFull();
     }
 
+    // ==================== STEP 7: PRESSURE, SMOOTHING, CURVE EDITOR, PREVIEW (Q1-Q6, T6, S2-Preview) ====================
+    {
+      // Q1: Pressure curve properties
+      const cLin = { low: 0.2, high: 0.8, bend: 0 };
+      const cSoft = { low: 0.2, high: 0.8, bend: 0.6 };
+      const cFirm = { low: 0.2, high: 0.8, bend: -0.6 };
+      const belowZero = P.applyCurve(0, cLin) === 0 && P.applyCurve(0.19, cLin) === 0 && P.applyCurve(0.2, cLin) === 0;
+      const aboveOne = P.applyCurve(0.8, cLin) === 1 && P.applyCurve(0.95, cLin) === 1 && P.applyCurve(1.0, cLin) === 1;
+      const midLin = Math.abs(P.applyCurve(0.5, cLin) - 0.5) < 1e-6;
+      const midSoft = P.applyCurve(0.5, cSoft) > 0.65;
+      const midFirm = P.applyCurve(0.5, cFirm) < 0.35;
+      let mono = true;
+      for (const cv of [cLin, cSoft, cFirm]) {
+        let prev = -1;
+        for (let i = 0; i <= 200; i++) {
+          const val = P.applyCurve(i / 200, cv);
+          if (val < prev - 1e-12) mono = false;
+          prev = val;
+        }
+      }
+      check('Q1', 'Curve: 0<=low, 1>=high, linear at bend 0, soft/firm bend, non-decreasing',
+        belowZero && aboveOne && midLin && midSoft && midFirm && mono,
+        `midLin=${P.applyCurve(0.5, cLin).toFixed(3)}, soft=${P.applyCurve(0.5, cSoft).toFixed(3)}, firm=${P.applyCurve(0.5, cFirm).toFixed(3)}, mono=${mono}`);
+
+      // Q2: Pressure smoothing cuts sample-to-sample wobble >50%; strength 0 changes nothing
+      const noisyP = [];
+      for (let i = 0; i < 60; i++) noisyP.push(0.12 + (i % 2 === 0 ? 0.04 : -0.04));
+      function meanAbsDiff(arr) {
+        let s = 0;
+        for (let i = 1; i < arr.length; i++) s += Math.abs(arr[i] - arr[i - 1]);
+        return s / (arr.length - 1);
+      }
+      const pRaw = new P.StrokePipeline({ pressureSmoothing: 0, positionSmoothing: 0, curve: { low: 0, high: 1, bend: 0 } });
+      const pSm = new P.StrokePipeline({ pressureSmoothing: 0.75, positionSmoothing: 0, curve: { low: 0, high: 1, bend: 0 } });
+      const outRaw = [], outSm = [];
+      for (let i = 0; i < noisyP.length; i++) {
+        const s = { x: i * 4, y: 50, pressure: noisyP[i], timeMs: i * 8 };
+        outRaw.push(pRaw.pushContact(s).smoothedPressure);
+        outSm.push(pSm.pushContact(s).smoothedPressure);
+      }
+      let zeroDiff = 0;
+      for (let i = 0; i < noisyP.length; i++) zeroDiff = Math.max(zeroDiff, Math.abs(outRaw[i] - noisyP[i]));
+      const rawWobble = meanAbsDiff(noisyP);
+      const smWobble = meanAbsDiff(outSm);
+      check('Q2', 'Pressure smoothing cuts noisy low-pressure wobble >50%; strength 0 unchanged',
+        zeroDiff < 1e-9 && smWobble < rawWobble * 0.5,
+        `rawWobble=${rawWobble.toFixed(4)}, smoothed=${smWobble.toFixed(4)} (${(smWobble / rawWobble * 100).toFixed(1)}%)`);
+
+      // Q3: Position smoothing steadies a jittery line; strength 0 changes nothing
+      const jitterPts = [];
+      for (let i = 0; i < 60; i++) jitterPts.push({ x: 20 + i * 4, y: 100 + (i % 2 === 0 ? 6 : -6), pressure: 0.5, timeMs: i * 8 });
+      const pos0 = new P.StrokePipeline({ positionSmoothing: 0, pressureSmoothing: 0, curve: { low: 0, high: 1, bend: 0 } });
+      const posSm = new P.StrokePipeline({ positionSmoothing: 0.75, pressureSmoothing: 0, curve: { low: 0, high: 1, bend: 0 } });
+      const y0 = [], ySm = [];
+      let pos0Err = 0;
+      for (let i = 0; i < jitterPts.length; i++) {
+        const r0 = pos0.pushContact(jitterPts[i]);
+        const rS = posSm.pushContact(jitterPts[i]);
+        pos0Err = Math.max(pos0Err, Math.hypot(r0.x - jitterPts[i].x, r0.y - jitterPts[i].y));
+        y0.push(r0.y); ySm.push(rS.y);
+      }
+      const rawJit = meanAbsDiff(y0), smJit = meanAbsDiff(ySm);
+      check('Q3', 'Position smoothing cuts line jitter >50%; strength 0 unchanged',
+        pos0Err < 1e-9 && smJit < rawJit * 0.5,
+        `rawJit=${rawJit.toFixed(2)}px, smoothed=${smJit.toFixed(2)}px (${(smJit / rawJit * 100).toFixed(1)}%)`);
+
+      // Q4: Strong smoothing (0.85) still puts ink at the last contact point (catch-up)
+      const dq4 = new Doc.PainterDocument(320, 120, { initialLayers: 1 });
+      const eq4 = new PB.PainterBrushEngine(dq4);
+      const cfg4 = PB.createDefaultBrushConfigs().round;
+      cfg4.size = 12; cfg4.positionSmoothing = 0.85; cfg4.pressureSmoothing = 0; cfg4.taper = 0; cfg4.hardness = 1;
+      const samples4 = [];
+      for (let i = 0; i <= 25; i++) samples4.push({ x: 20 + i * 10, y: 60, pressure: 0.8, timeMs: i * 8 }); // last contact at (270, 60)
+      eq4.playStroke(samples4, cfg4, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      const endAlpha4 = dq4.layers[0].pixels[(60 * 320 + 270) * 4 + 3];
+      const pastEndAlpha4 = dq4.layers[0].pixels[(60 * 320 + 295) * 4 + 3];
+      check('Q4', 'With 0.85 position smoothing, catch-up leaves ink at last contact point',
+        endAlpha4 > 150 && pastEndAlpha4 === 0, `alphaAt270=${endAlpha4}, alphaAt295=${pastEndAlpha4}`);
+
+      // Q5: Taper thins both start & end vs middle; p=0.01 still respects minWidth
+      const dq5 = new Doc.PainterDocument(360, 120, { initialLayers: 1 });
+      const eq5 = new PB.PainterBrushEngine(dq5);
+      const cfg5 = PB.createDefaultBrushConfigs().round;
+      cfg5.size = 32; cfg5.taper = 80; cfg5.minWidth = 0; cfg5.positionSmoothing = 0; cfg5.pressureSmoothing = 0; cfg5.hardness = 1;
+      const samples5 = [];
+      for (let i = 0; i <= 60; i++) samples5.push({ x: 30 + i * 5, y: 60, pressure: 1.0, timeMs: i * 6 }); // x=30..330
+      eq5.playStroke(samples5, cfg5, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      function colWidth(docObj, x) {
+        let count = 0;
+        const px = docObj.layers[0].pixels;
+        for (let y = 0; y < docObj.height; y++) if (px[(y * docObj.width + x) * 4 + 3] > 100) count++;
+        return count;
+      }
+      const wStart = colWidth(dq5, 42);
+      const wMid = colWidth(dq5, 180);
+      const wEnd = colWidth(dq5, 318);
+      // Light pressure p=0.01 with minWidth=6
+      const dq5m = new Doc.PainterDocument(120, 60, { initialLayers: 1 });
+      const eq5m = new PB.PainterBrushEngine(dq5m);
+      const cfg5m = PB.createDefaultBrushConfigs().round;
+      cfg5m.size = 30; cfg5m.minWidth = 6; cfg5m.taper = 0; cfg5m.hardness = 1;
+      eq5m.playStroke([
+        { x: 20, y: 30, pressure: 0.01, timeMs: 0 },
+        { x: 100, y: 30, pressure: 0.01, timeMs: 20 }
+      ], cfg5m, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      const wMin = colWidth(dq5m, 60);
+      check('Q5', 'Taper thins start & end vs middle; p=0.01 stays >= minWidth',
+        wStart > 0 && wEnd > 0 && wStart < wMid * 0.65 && wEnd < wMid * 0.65 && wMid >= 26 && wMin >= 5,
+        `taperW=[start:${wStart}, mid:${wMid}, end:${wEnd}], minW@p0.01=${wMin}px`);
+
+      // Q6: Pressure inside dead zone puts down NO ink (not even minWidth)
+      const dq6 = new Doc.PainterDocument(160, 80, { initialLayers: 1 });
+      const eq6 = new PB.PainterBrushEngine(dq6);
+      const cfg6 = PB.createDefaultBrushConfigs().round;
+      cfg6.size = 24; cfg6.minWidth = 8; cfg6.taper = 0; cfg6.curve = { low: 0.25, high: 1.0, bend: 0 };
+      eq6.playStroke([
+        { x: 20, y: 40, pressure: 0.10, timeMs: 0 },
+        { x: 80, y: 40, pressure: 0.20, timeMs: 10 },
+        { x: 140, y: 40, pressure: 0.25, timeMs: 20 }
+      ], cfg6, { color: { r: 0, g: 0, b: 0 }, erase: false });
+      let maxA6 = 0;
+      const p6 = dq6.layers[0].pixels;
+      for (let i = 3; i < p6.length; i += 4) if (p6[i] > maxA6) maxA6 = p6[i];
+      check('Q6', 'Pressure inside dead zone (<=low) puts down zero ink even with minWidth=8',
+        maxA6 === 0, `maxAlpha=${maxA6}`);
+
+      // T6 & S2-Preview: Curve editor square plot, node dragging & ordering, Stroke Corpus preview, zero ink & zero undo
+      const dT6 = new Doc.PainterDocument(256, 256, { initialLayers: 1 });
+      const hT6 = new H.HistoryManager(dT6);
+      app.replaceDocument(dT6, hT6);
+      const startsClosed = !app.bsBackdrop.classList.contains('open');
+      app.setBrush('round');
+      const savedCurve = Object.assign({}, app.activeBrushConfig().curve);
+      app.openBrushSettings();
+      await waitFrames(3);
+
+      const cc = app.curveCanvas;
+      const cr = cc.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const storeDiff = Math.abs(cc.width - cc.height);
+      const cssDevDiff = Math.abs(cr.width * dpr - cr.height * dpr);
+      const isSquare = cc.width >= 100 && storeDiff <= 1 && cssDevDiff <= 1.05;
+
+      // Capture preview snapshot before curve drag
+      const prevCtx = app.previewCanvas.getContext('2d');
+      const prevBefore = new Uint8ClampedArray(prevCtx.getImageData(0, 0, app.previewCanvas.width, app.previewCanvas.height).data);
+      let prevHasInk = false;
+      for (let i = 0; i < prevBefore.length; i += 4) {
+        if (prevBefore[i] < 245 || prevBefore[i + 1] < 245 || prevBefore[i + 2] < 245) { prevHasInk = true; break; }
+      }
+
+      // Drag high node from right edge (x=1.0) to ~70%
+      const pad = 14;
+      const innerCss = Math.min(cr.width, cr.height) - pad * 2;
+      const highStartX = cr.left + pad + innerCss;
+      const highY = cr.top + pad;
+      const highTargetX = cr.left + pad + 0.70 * innerCss;
+      cc.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 301, pointerType: 'pen', clientX: highStartX, clientY: highY, buttons: 1, pressure: 0.5 }));
+      cc.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 301, pointerType: 'pen', clientX: highTargetX, clientY: highY, buttons: 1, pressure: 0.5 }));
+      cc.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 301, pointerType: 'pen', clientX: highTargetX, clientY: highY, buttons: 0, pressure: 0 }));
+      const highAfter = app.activeBrushConfig().curve.high;
+
+      // Drag low node from left edge past high (to 95%!) -> must stop 1% short of high
+      const lowStartX = cr.left + pad;
+      const lowY = cr.top + pad + innerCss;
+      const lowPastX = cr.left + pad + 0.95 * innerCss;
+      cc.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 302, pointerType: 'pen', clientX: lowStartX, clientY: lowY, buttons: 1, pressure: 0.5 }));
+      cc.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 302, pointerType: 'pen', clientX: lowPastX, clientY: lowY, buttons: 1, pressure: 0.5 }));
+      cc.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 302, pointerType: 'pen', clientX: lowPastX, clientY: lowY, buttons: 0, pressure: 0 }));
+      const lowAfter = app.activeBrushConfig().curve.low;
+      const orderedGapOk = Math.abs(highAfter - 0.70) < 0.03 && lowAfter <= highAfter - 0.009 && lowAfter >= highAfter - 0.03;
+
+      // Preview must have changed after shifting low up to 0.69!
+      const prevAfter = prevCtx.getImageData(0, 0, app.previewCanvas.width, app.previewCanvas.height).data;
+      let prevChanged = false;
+      for (let i = 0; i < prevAfter.length; i++) if (prevAfter[i] !== prevBefore[i]) { prevChanged = true; break; }
+
+      // Keyboard ArrowLeft nudges low down by 0.01
+      cc.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      const keyNudged = app.activeBrushConfig().curve.low < lowAfter - 0.005;
+
+      // Close via backdrop click + micro-drag (must NOT paint on underlying canvas!)
+      const bRect = app.bsBackdrop.getBoundingClientRect();
+      app.bsBackdrop.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 303, pointerType: 'pen', clientX: bRect.left + 10, clientY: bRect.top + 10, buttons: 1, pressure: 0.7 }));
+      viewCanvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 303, pointerType: 'pen', clientX: bRect.left + 30, clientY: bRect.top + 30, buttons: 1, pressure: 0.7 }));
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 303, pointerType: 'pen', clientX: bRect.left + 30, clientY: bRect.top + 30, buttons: 0, pressure: 0 }));
+      const closedByBackdrop = !app.bsBackdrop.classList.contains('open');
+
+      // Also verify Escape closes
+      app.openBrushSettings();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const closedByEsc = !app.bsBackdrop.classList.contains('open');
+
+      const noInkT6 = !global.__penAppHasInk();
+      const noUndoT6 = hT6.undoStack.length === 0;
+
+      // Restore round curve & original doc
+      Object.assign(app.activeBrushConfig().curve, savedCurve);
+      app.replaceDocument(origDoc, origHist);
+      app.view.fitDocument(origDoc.width, origDoc.height, viewCanvas.width, viewCanvas.height);
+      app.renderViewFull();
+
+      check('T6', 'Curve plot square <=1 devPx, nodes move & stay ordered, keyboard works, 0 ink, 0 undo',
+        isSquare && orderedGapOk && keyNudged && noInkT6 && noUndoT6,
+        `canvas=${cc.width}x${cc.height} (cssDevDiff=${cssDevDiff.toFixed(2)}), high=${highAfter.toFixed(2)}, low=${lowAfter.toFixed(2)}, key=${keyNudged}, ink=${!noInkT6}, undo=${hT6.undoStack.length}`);
+
+      check('S2-Preview', 'Settings starts closed, Stroke Corpus preview updates on edit, backdrop/Esc close leaves 0 ink',
+        startsClosed && prevHasInk && prevChanged && closedByBackdrop && closedByEsc && noInkT6 && noUndoT6,
+        `startsClosed=${startsClosed}, prevInk=${prevHasInk}, prevChanged=${prevChanged}, backdrop=${closedByBackdrop}, esc=${closedByEsc}`);
+    }
+
     // PF7 at end on restored 4000x3000 doc
     {
       const smallDocRect = { x: 1800, y: 1300, w: 128, h: 128 };
@@ -493,7 +706,7 @@
     }
 
     const passed = results.filter(r => r.pass).length;
-    const report = { done: true, stage: 'stage-2-step-6', passed, total: results.length, results };
+    const report = { done: true, stage: 'stage-2-step-7', passed, total: results.length, results };
     global.__selftest = report;
 
     const overlay = document.getElementById('selftest-overlay');

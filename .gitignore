@@ -1,0 +1,7 @@
+test/bin/
+test/obj/
+.vs/
+*.user
+*.suo
+*.tmp
+chrome-profile-*

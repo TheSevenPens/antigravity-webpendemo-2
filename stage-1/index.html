@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Pen tester — Stage 1</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #eef1f5;
+      --panel: #ffffff;
+      --border: #d0d7e2;
+      --text: #1b2430;
+      --muted: #5a6675;
+      --accent: #1d5fd6;
+      --eraser: #d92d20;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    .app-shell {
+      display: grid;
+      grid-template-rows: 46px 1fr;
+      width: 100%;
+      height: 100%;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 14px;
+      height: 46px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .top-bar h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .top-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .top-bar select, .top-bar button {
+      font: inherit;
+      font-size: 0.86rem;
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .top-bar button:hover { background: #f3f6fa; }
+    #status-line {
+      margin-left: auto;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 290px;
+      min-height: 0;
+      min-width: 0;
+    }
+    .stage-area {
+      position: relative;
+      background: #ffffff;
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: crosshair;
+    }
+    .stage-placeholder {
+      position: absolute;
+      inset: 16px;
+      border: 2px dashed #cbd5e1;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--muted);
+      pointer-events: none;
+      padding: 20px;
+      font-size: 0.95rem;
+    }
+    #pen-marker {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      pointer-events: none;
+      display: none;
+      transform: translate(-50%, -50%);
+      border: 2px solid var(--accent);
+      background: transparent;
+      will-change: transform, width, height;
+    }
+    #pen-marker.contact {
+      border-color: var(--accent);
+      background: rgba(29, 95, 214, 0.72);
+    }
+    #pen-marker.eraser {
+      border-color: var(--eraser);
+      background: rgba(217, 45, 32, 0.78);
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 14px;
+      gap: 12px;
+      font-size: 0.84rem;
+    }
+    .panel-section {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .panel-section:last-child { border-bottom: none; padding-bottom: 0; }
+    .panel-title {
+      margin: 0 0 8px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .readout-grid {
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      gap: 4px 8px;
+      align-items: baseline;
+    }
+    .ro-label { color: var(--muted); }
+    .ro-val {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.82rem;
+      text-align: right;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ro-note {
+      grid-column: 1 / -1;
+      font-size: 0.73rem;
+      color: var(--muted);
+      line-height: 1.3;
+      margin-bottom: 2px;
+    }
+    .twist-warn {
+      display: none;
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 5px;
+      background: #fff5df;
+      color: #8a5600;
+      font-size: 0.76rem;
+      line-height: 1.35;
+    }
+    .summary-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 3px;
+      font-size: 0.78rem;
+    }
+    .event-log {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.72rem;
+      max-height: 130px;
+      overflow-y: auto;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 6px;
+      margin: 6px 0 0;
+      white-space: pre;
+    }
+    .graph-placeholder {
+      height: 82px;
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 0.78rem;
+      background: #fafbfd;
+    }
+    #selftest-overlay {
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      max-width: 440px;
+      max-height: 60vh;
+      overflow: auto;
+      background: rgba(20, 26, 36, 0.94);
+      color: #f8fafc;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      z-index: 9999;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <h1>Pen tester</h1>
+      <label for="brush-select">Brush:
+        <select id="brush-select" disabled title="Drawing brushes arrive in Step 3–4">
+          <option value="width" selected>Width</option>
+          <option value="opacity">Opacity</option>
+          <option value="tilt-direction">Tilt direction</option>
+          <option value="tilt-amount">Tilt amount</option>
+          <option value="rotation">Rotation</option>
+        </select>
+      </label>
+      <button id="clear-btn" type="button">Clear</button>
+      <span id="status-line" data-testid="status-line">No input yet</span>
+    </header>
+
+    <div class="workspace">
+      <main id="pen-area" class="stage-area" data-testid="pen-area" aria-label="Pen input area">
+        <div class="stage-placeholder">
+          <div>
+            <strong>Step 1 (Layer 0): Pen data readouts only</strong><br>
+            Hover or touch here with a pen or mouse to inspect live Pointer Events.<br>
+            No ink is drawn yet — surface and display are added in Step 2.
+          </div>
+        </div>
+        <div id="pen-marker" data-testid="pen-marker"></div>
+      </main>
+
+      <aside class="sidebar">
+        <section class="panel-section">
+          <h2 class="panel-title">Readouts</h2>
+          <div class="readout-grid">
+            <span class="ro-label">Pointer type</span><span class="ro-val" id="ro-pointer-type">—</span>
+            <span class="ro-label">X, Y (CSS px)</span><span class="ro-val" id="ro-xy">—</span>
+            <span class="ro-note" id="ro-xy-note">Fractional CSS pixels come from display scaling (not extra digitizer precision).</span>
+            <span class="ro-label">Pressure</span><span class="ro-val" id="ro-pressure">—</span>
+            <span class="ro-label">Tilt X, Y</span><span class="ro-val" id="ro-tilt">—</span>
+            <span class="ro-label">Azimuth, alt</span><span class="ro-val" id="ro-az-alt">—</span>
+            <span class="ro-label">Twist</span><span class="ro-val" id="ro-twist">—</span>
+            <span class="ro-label">Buttons</span><span class="ro-val" id="ro-buttons">—</span>
+            <span class="ro-label">Eraser</span><span class="ro-val" id="ro-eraser">no</span>
+            <span class="ro-label">Samples/s</span><span class="ro-val" id="ro-rate">no new samples</span>
+            <span class="ro-note">Browser delivery rate over the last second (not tablet hardware report rate).</span>
+          </div>
+          <div id="twist-warning" class="twist-warn"></div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="panel-title">Pressure (recent)</h2>
+          <div class="graph-placeholder">Live pressure graph added in Step 4</div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="panel-title">Diagnostics &amp; Event Log</h2>
+          <ul class="summary-list">
+            <li id="diag-summary">Status: No input yet</li>
+            <li id="diag-counts">Hover: 0 · Contact: 0 · Pressure levels: 0</li>
+            <li id="diag-caps">Tilt: no · Twist: none · Barrel: no · Eraser: no</li>
+            <li id="diag-env">Env: initializing…</li>
+          </ul>
+          <pre id="event-log" class="event-log" aria-label="Pointer event log"></pre>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div id="selftest-overlay"></div>
+
+  <script src="../shared/input/pointer-utils.js"></script>
+  <script src="app.js"></script>
+  <script src="selftest.js"></script>
+</body>
+</html>

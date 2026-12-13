@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>antigravity-webpendemo-2 — Pen Web App Launcher</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --border: #d8dee6;
+      --text: #1c2430;
+      --muted: #556170;
+      --accent: #1d5fd6;
+      --ok-bg: #e7f6ec;
+      --ok-fg: #146c36;
+      --warn-bg: #fff5df;
+      --warn-fg: #8a5600;
+      --pend-bg: #eef2f7;
+      --pend-fg: #445163;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.75rem; }
+    .subtitle { margin: 0 0 24px; color: var(--muted); }
+    .meta-card, .stage-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 22px;
+      margin-bottom: 18px;
+    }
+    .stage-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .stage-header h2 { margin: 0; font-size: 1.25rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .badge.pending { background: var(--pend-bg); color: var(--pend-fg); }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0 14px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 7px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.9rem;
+      background: #fff;
+    }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn.disabled {
+      pointer-events: none;
+      opacity: 0.5;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: 160px 1fr;
+      gap: 6px 14px;
+      margin: 10px 0 0;
+      font-size: 0.9rem;
+    }
+    dt { color: var(--muted); font-weight: 600; }
+    dd { margin: 0; }
+    ul.guide-list { margin: 4px 0 0; padding-left: 18px; }
+    ul.guide-list li { margin: 2px 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.88em;
+      background: #eff3f8;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>antigravity-webpendemo-2</h1>
+    <p class="subtitle">Built from scratch from the <em>Build a pen web app</em> guide and stage specs (Gemini in Antigravity).</p>
+
+    <section class="meta-card">
+      <h2>Traceability</h2>
+      <dl>
+        <dt>Brief</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/issues/88">TheSevenPens/devnotes#88</a></dd>
+        <dt>devnotes commit</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/commit/af608546610b278f7682a4c23baa09e0059ceb7d"><code>af608546610b278f7682a4c23baa09e0059ceb7d</code></a> (2026-12-13)</dd>
+        <dt>Stage specs</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
+      </dl>
+    </section>
+
+    <section class="stage-card" id="stage-1">
+      <div class="stage-header">
+        <h2>Stage 1: Pen tester</h2>
+        <div class="badges">
+          <span class="badge pending">Automated checks: in progress</span>
+          <span class="badge pending">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>A pen diagnostic page showing whether a pen works, what values it sends, live pressure graph, five test brushes, and eraser colour detection.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-1/index.html">Open Stage 1 App</a>
+        <a class="btn" href="stage-1/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-1/checks-report.html">Checks Report</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-1-done</code> (pending)</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/specs/stage-1-pen-tester.md">Stage 1: pen tester</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/README.md">Build a pen web app (overview)</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/0-is-pen-data-arriving.md">Layer 0: Is pen data arriving?</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/1-surface.md">Layer 1: Surface</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/2-layers.md">Layer 2: Layers and compositing</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/3-display.md">Layer 3: Display and coordinates</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/4-recordings.md">Layer 4: Recorded strokes</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/5-brush-engine.md">Layer 5: Brush engine</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/6-live-input.md">Layer 6: Live pen input</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/7-verifying.md">Verifying</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/performance.md">Performance</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/what-a-real-pen-does.md">What a real pen does</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/testing-with-real-input.md">Testing with real input</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/checklist.md">Evaluation checklist</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
+
+    <section class="stage-card" id="stage-2">
+      <div class="stage-header">
+        <h2>Stage 2: Painter</h2>
+        <div class="badges">
+          <span class="badge pending">Status: not started</span>
+          <span class="badge pending">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Core painting app built on Stage 1's kernel: view transforms, layers with undo/import/export, pressure curve editor and smoothing, Round/Airbrush/Pencil/Eraser brushes, and colour picker.</p>
+      <div class="links">
+        <span class="btn disabled">Open Stage 2 App (not built yet)</span>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-2-done</code> (pending)</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/specs/stage-2-painter.md">Stage 2: painter</a></dd>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>

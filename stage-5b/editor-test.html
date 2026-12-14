@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <title>Stage 5B Vector Editing Checks (ED1–ED4)</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #14171d; color: #e2e8f0; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+    h1 { font-size: 15px; margin: 0 0 10px; }
+    .st-pass { color: #4ade80; }
+    .st-fail { color: #f87171; }
+  </style>
+</head>
+<body>
+  <h1>Stage 5B Vector Editing Core Verification</h1>
+  <div id="selftest-overlay">Running Stage 5B editing checks…</div>
+
+  <script src="../shared/pressure/pipeline.js"></script>
+  <script src="../shared/mask/mask.js"></script>
+  <script src="../shared/compositing/blend.js"></script>
+  <script src="../shared/surface/document.js"></script>
+  <script src="../shared/compositing/tree-document.js"></script>
+  <script src="../shared/brush/dynamics.js"></script>
+  <script src="../shared/vector/bezier.js"></script>
+  <script src="../shared/vector/renderer.js"></script>
+  <script src="../shared/vector/eraser.js"></script>
+  <script src="../shared/vector/shapes.js"></script>
+  <script src="../shared/vector/editor.js"></script>
+  <script src="editor-selftest.js"></script>
+</body>
+</html>

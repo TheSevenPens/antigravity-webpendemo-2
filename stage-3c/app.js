@@ -1316,7 +1316,13 @@
 
   layerAddBtn.addEventListener('click', () => { const n = history.addLayerAboveActive(); flushDirtyDocument(); updateLayerThumb(n.id); renderLayersPanel(false); updateViewControls(); });
   layerGroupBtn.addEventListener('click', () => { const g = history.wrapActiveInGroup(); if (!g) return; flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); });
-  layerAdjBtn.addEventListener('click', ev => { ev.stopPropagation(); adjMenu.classList.toggle('open'); });
+  layerAdjBtn.addEventListener('click', ev => {
+    ev.stopPropagation();
+    exportMenu.classList.remove('open');
+    selectMenu.classList.remove('open');
+    adjMenu.classList.toggle('open');
+    if (adjMenu.classList.contains('open')) positionPopupMenu(layerAdjBtn, adjMenu);
+  });
   adjMenu.querySelectorAll('[data-add-adj]').forEach(btn => btn.addEventListener('click', () => {
     adjMenu.classList.remove('open');
     history.addAdjustmentAboveActive(btn.getAttribute('data-add-adj'));
@@ -1390,7 +1396,27 @@
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  exportBtn.addEventListener('click', ev => { ev.stopPropagation(); exportMenu.classList.toggle('open'); });
+  function positionPopupMenu(btn, menu) {
+    const r = btn.getBoundingClientRect();
+    menu.style.top = Math.round(r.bottom + 4) + 'px';
+    menu.style.left = Math.round(r.left) + 'px';
+    menu.style.right = 'auto';
+    // Clamp inside viewport right edge once visible
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) {
+      menu.style.left = Math.max(8, Math.round(window.innerWidth - mr.width - 8)) + 'px';
+    }
+    if (mr.bottom > window.innerHeight - 8) {
+      menu.style.top = Math.max(8, Math.round(r.top - mr.height - 4)) + 'px';
+    }
+  }
+  exportBtn.addEventListener('click', ev => {
+    ev.stopPropagation();
+    selectMenu.classList.remove('open');
+    adjMenu.classList.remove('open');
+    exportMenu.classList.toggle('open');
+    if (exportMenu.classList.contains('open')) positionPopupMenu(exportBtn, exportMenu);
+  });
   exportPaperBtn.addEventListener('click', () => { exportMenu.classList.remove('open'); exportPngBlob(true).then(b => triggerDownload(b, 'painting-on-paper.png')); });
   exportTransBtn.addEventListener('click', () => { exportMenu.classList.remove('open'); exportPngBlob(false).then(b => triggerDownload(b, 'painting-transparent.png')); });
   aboutBtn.addEventListener('click', ev => { ev.stopPropagation(); aboutModal.classList.toggle('open'); });
@@ -1442,7 +1468,13 @@
   }
 
   // Select Menu & Clipboard actions
-  selectMenuBtn.addEventListener('click', ev => { ev.stopPropagation(); selectMenu.classList.toggle('open'); });
+  selectMenuBtn.addEventListener('click', ev => {
+    ev.stopPropagation();
+    exportMenu.classList.remove('open');
+    adjMenu.classList.remove('open');
+    selectMenu.classList.toggle('open');
+    if (selectMenu.classList.contains('open')) positionPopupMenu(selectMenuBtn, selectMenu);
+  });
   selAllBtn.addEventListener('click', () => { selection.selectAll(); drawPersistentOverlay(); updateViewControls(); });
   selNoneBtn.addEventListener('click', () => { selection.selectNone(); drawPersistentOverlay(); updateViewControls(); });
   selInvertBtn.addEventListener('click', () => { selection.invert(); drawPersistentOverlay(); updateViewControls(); });
@@ -2280,6 +2312,9 @@
 
   window.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') {
+      if (selectMenu.classList.contains('open') || exportMenu.classList.contains('open') || adjMenu.classList.contains('open')) {
+        ev.preventDefault(); selectMenu.classList.remove('open'); exportMenu.classList.remove('open'); adjMenu.classList.remove('open'); return;
+      }
       if (transform.active) { ev.preventDefault(); cancelTransform(); return; }
       if (polyPoints.length > 0) { ev.preventDefault(); polyPoints.length = 0; polyHoverDoc = null; drawPersistentOverlay(); return; }
       if (blendMenuPopup.classList.contains('open')) { ev.preventDefault(); cancelBlendMenuPreview(); return; }

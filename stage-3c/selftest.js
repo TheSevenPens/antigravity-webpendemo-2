@@ -265,8 +265,15 @@
         const warnVisible = app.trClipWarn.classList.contains('visible') && app.trClipWarn.textContent.includes('50%');
         app.cancelTransform();
         app.setTool('brush');
-        check('UI-3C', 'Pen selection mode buttons work without keyboard; transform bar warns with % before Apply',
-          addActive && warnVisible, `addBtnActive=${addActive}, warnText="${app.trClipWarn.textContent}"`);
+        // Verify Select dropdown actually opens visibly and unclipped within viewport
+        const selBtn = document.getElementById('select-menu-btn');
+        const selMenuEl = document.getElementById('select-menu');
+        selBtn.click();
+        const smRect = selMenuEl.getBoundingClientRect();
+        const menuVisible = selMenuEl.classList.contains('open') && smRect.width > 120 && smRect.height > 120 && smRect.right <= window.innerWidth && smRect.bottom <= window.innerHeight;
+        document.body.click();
+        check('UI-3C', 'Pen selection mode buttons, unclipped Select dropdown, and transform outside-canvas % warning all work',
+          addActive && warnVisible && menuVisible, `addBtnActive=${addActive}, selectMenu=${Math.round(smRect.width)}x${Math.round(smRect.height)} (open=${menuVisible}), warnText="${app.trClipWarn.textContent}"`);
       }
     } catch (err) {
       check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));

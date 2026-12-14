@@ -24,18 +24,41 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: var(--text); background: var(--bg); font-size: 13px;
     }
-    .app-shell { display: grid; grid-template-rows: auto 1fr 26px; width: 100%; height: 100%; }
+    .app-shell { display: grid; grid-template-rows: 30px 1fr 30px; width: 100%; height: 100%; }
     .app-shell.canvas-only { grid-template-rows: 0px 1fr 0px; }
-    .app-shell.canvas-only .top-bar,
+    .app-shell.canvas-only .menu-bar,
     .app-shell.canvas-only .sidebar,
     .app-shell.canvas-only .status-bar,
     .app-shell.canvas-only #brush-settings-backdrop { display: none !important; }
     .app-shell.canvas-only .workspace { grid-template-columns: 1fr; }
-    .top-bar {
-      display: flex; align-items: center; gap: 4px; padding: 5px 8px; min-height: 40px; flex-wrap: wrap;
-      background: var(--panel); border-bottom: 1px solid var(--border);
-      white-space: nowrap; position: relative; z-index: 25;
+    /* Native-style top main menu bar */
+    .menu-bar {
+      display: flex; align-items: stretch; gap: 2px; padding: 0 6px; height: 30px;
+      background: #1c2128; border-bottom: 1px solid var(--border);
+      white-space: nowrap; user-select: none; -webkit-user-select: none; position: relative; z-index: 30;
     }
+    .menu-bar-item { position: relative; display: flex; align-items: stretch; }
+    .menu-bar-btn {
+      font: inherit; font-size: 12.5px; color: var(--text); background: transparent;
+      border: none; border-radius: 4px; padding: 0 10px; margin: 3px 0; cursor: pointer;
+      display: flex; align-items: center;
+    }
+    .menu-bar-btn:hover { background: rgba(255, 255, 255, 0.08); }
+    .menu-bar-item.open .menu-bar-btn { background: var(--accent); color: #fff; }
+    .menu-dropdown { min-width: 232px; padding: 4px; gap: 1px; }
+    .menu-dropdown button[role="menuitem"] {
+      display: flex; align-items: center; justify-content: space-between; gap: 18px;
+      width: 100%; font: inherit; font-size: 12.5px; color: var(--text);
+      background: transparent; border: none; border-radius: 4px; padding: 5px 10px;
+      height: auto; text-align: left; cursor: pointer;
+    }
+    .menu-dropdown button[role="menuitem"]:hover:not(:disabled) { background: var(--accent); color: #fff; }
+    .menu-dropdown button[role="menuitem"]:hover:not(:disabled) .menu-shortcut { color: rgba(255, 255, 255, 0.85); }
+    .menu-dropdown button[role="menuitem"]:disabled { opacity: 0.4; cursor: default; }
+    .menu-shortcut { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; margin-left: auto; }
+    .menu-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+    .menu-check { display: inline-block; width: 14px; text-align: left; color: #93c5fd; font-weight: 700; }
+    .menu-dropdown button[role="menuitem"]:hover:not(:disabled) .menu-check { color: #fff; }
     /* Sidebar Tools selector + contextual Tool Options */
     .tools-selector { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
     .tool-sel-btn {
@@ -74,28 +97,19 @@
       background: rgba(245, 158, 11, 0.22); border: 1px solid var(--warn); color: #fde68a;
     }
     #tr-clip-warn.visible { display: block; }
-    .tb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 3px; }
-    .top-bar button, .top-bar select, .top-bar input {
-      font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2);
-      border: 1px solid var(--border); border-radius: 4px; padding: 4px 7px; height: 28px;
-    }
-    .top-bar button { cursor: pointer; }
-    .top-bar button:hover:not(:disabled) { background: #3a4352; }
-    .top-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .top-bar button:disabled { opacity: 0.45; cursor: default; }
-    #angle-input { width: 54px; text-align: center; font-family: ui-monospace, Consolas, monospace; }
     .dropdown-wrap { position: relative; display: inline-block; }
     .dropdown-menu {
-      position: fixed; top: 40px; left: 0; min-width: 220px; background: var(--panel);
+      position: fixed; top: 31px; left: 0; min-width: 220px; background: var(--panel);
       border: 1px solid var(--border); border-radius: 6px; padding: 6px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); display: none; z-index: 120;
     }
     .dropdown-menu.right { left: auto; right: 0; }
     .dropdown-menu.open { display: flex; flex-direction: column; gap: 3px; }
+    .dropdown-menu.menu-dropdown.open { gap: 1px; }
     .dropdown-menu button { width: 100%; text-align: left; }
     .dropdown-note {
       font-size: 11px; color: var(--muted); white-space: normal; line-height: 1.35;
-      padding: 4px 4px 2px; border-top: 1px solid var(--border); margin-top: 2px;
+      padding: 5px 10px 3px; border-top: 1px solid var(--border); margin-top: 3px;
     }
     .workspace { display: grid; grid-template-columns: 1fr 310px; min-height: 0; min-width: 0; position: relative; }
     .canvas-host { position: relative; background: #181c22; overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -314,11 +328,23 @@
     .curve-meta { width: 100%; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
     .bend-row { display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 6px; width: 100%; font-size: 12px; }
     .status-bar {
-      display: flex; align-items: center; padding: 0 12px; height: 26px; background: var(--panel);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 0 8px 0 12px; height: 30px; background: var(--panel);
       border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden;
     }
+    .status-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .status-view-controls { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+    .status-view-controls button, .status-view-controls select, .status-view-controls input {
+      font: inherit; font-size: 11.5px; color: var(--text); background: var(--panel-2);
+      border: 1px solid var(--border); border-radius: 3px; padding: 0 6px; height: 22px;
+    }
+    .status-view-controls button { cursor: pointer; }
+    .status-view-controls button:hover:not(:disabled) { background: #3a4352; }
+    .status-view-controls button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .status-view-controls #angle-input { width: 46px; text-align: center; font-family: ui-monospace, Consolas, monospace; padding: 0 3px; }
+    .sb-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
     #about-modal {
-      position: fixed; top: 52px; right: 16px; width: 340px; padding: 12px 14px;
+      position: fixed; top: 38px; right: 16px; width: 340px; padding: 12px 14px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); display: none; z-index: 90; font-size: 12px; line-height: 1.45;
     }
@@ -334,63 +360,91 @@
 </head>
 <body>
   <div id="app-shell" class="app-shell">
-    <header class="top-bar">
-      <button id="undo-btn" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button id="redo-btn" type="button" disabled title="Redo (Ctrl+Shift+Z / Ctrl+Y)">Redo</button>
-      <span class="tb-sep"></span>
-      <button id="import-btn" type="button" title="Import PNG or JPEG as a new layer">Import</button>
+    <header class="menu-bar" role="menubar" aria-label="Main menu">
       <input id="import-file" type="file" accept="image/png,image/jpeg" hidden>
-      <div class="dropdown-wrap">
-        <button id="export-btn" type="button" title="Export full document as PNG">Export ▾</button>
-        <div id="export-menu" class="dropdown-menu">
-          <button id="export-paper-btn" type="button">PNG on paper (opaque)</button>
-          <button id="export-transparent-btn" type="button">PNG with transparency</button>
+
+      <div class="menu-bar-item">
+        <button id="menu-file-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">File</button>
+        <div id="menu-file" class="dropdown-menu menu-dropdown" role="menu" aria-label="File menu">
+          <button id="import-btn" type="button" role="menuitem"><span>Import Image as Layer…</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="export-paper-btn" type="button" role="menuitem"><span>Export PNG on Paper (Opaque)</span></button>
+          <button id="export-transparent-btn" type="button" role="menuitem"><span>Export PNG with Transparency</span></button>
           <div class="dropdown-note">A PNG flattens the picture and cannot bring back layers, masks, or undo history.</div>
         </div>
       </div>
-      <span class="tb-sep"></span>
-      <button id="fit-btn" type="button" title="Fit document (Ctrl+0)">Fit</button>
-      <button id="actual-btn" type="button" title="100% actual device pixels (Ctrl+1)">100%</button>
-      <button id="zoom-out-btn" type="button" title="Zoom out (Ctrl+-)">−</button>
-      <select id="zoom-select" aria-label="Zoom level">
-        <option value="0.25">25%</option>
-        <option value="0.33">33%</option>
-        <option value="0.5">50%</option>
-        <option value="0.67">67%</option>
-        <option value="1">100%</option>
-        <option value="1.5">150%</option>
-        <option value="2">200%</option>
-        <option value="3">300%</option>
-        <option value="4">400%</option>
-        <option value="8">800%</option>
-      </select>
-      <button id="zoom-in-btn" type="button" title="Zoom in (Ctrl+=)">+</button>
-      <span class="tb-sep"></span>
-      <button id="rot-ccw-btn" type="button" title="Rotate −15° (4)">⟲</button>
-      <input id="angle-input" type="text" value="0°" aria-label="View rotation angle" title="Type angle in degrees; double-click to reset to 0°">
-      <button id="rot-cw-btn" type="button" title="Rotate +15° (6)">⟳</button>
-      <button id="flip-h-btn" type="button" title="Mirror left to right (M)">⇋</button>
-      <button id="flip-v-btn" type="button" title="Mirror top to bottom">⇅</button>
-      <span class="tb-sep"></span>
-      <div class="dropdown-wrap">
-        <button id="select-menu-btn" type="button" title="Selection &amp; clipboard actions">Select ▾</button>
-        <div id="select-menu" class="dropdown-menu" style="min-width:190px;">
-          <button id="sel-all-btn" type="button">Select All (Ctrl+A)</button>
-          <button id="sel-none-btn" type="button">Deselect (Ctrl+D)</button>
-          <button id="sel-reselect-btn" type="button" disabled>Reselect (Ctrl+Shift+D)</button>
-          <button id="sel-invert-btn" type="button">Invert (Ctrl+Shift+I)</button>
-          <button id="sel-grow-btn" type="button">Grow (+2 px)</button>
-          <button id="sel-shrink-btn" type="button">Shrink (−2 px)</button>
-          <button id="sel-feather-btn" type="button">Feather (4 px)</button>
-          <button id="sel-ants-btn" type="button">Hide / Show Ants (Ctrl+H)</button>
-          <div class="blend-sep"></div>
-          <button id="edit-cut-btn" type="button">Cut (Ctrl+X)</button>
-          <button id="edit-copy-btn" type="button">Copy (Ctrl+C)</button>
-          <button id="edit-paste-btn" type="button">Paste as Layer (Ctrl+V)</button>
+
+      <div class="menu-bar-item">
+        <button id="menu-edit-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Edit</button>
+        <div id="menu-edit" class="dropdown-menu menu-dropdown" role="menu" aria-label="Edit menu">
+          <button id="undo-btn" type="button" role="menuitem" disabled><span>Undo</span><span class="menu-shortcut">Ctrl+Z</span></button>
+          <button id="redo-btn" type="button" role="menuitem" disabled><span>Redo</span><span class="menu-shortcut">Ctrl+Shift+Z</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="edit-cut-btn" type="button" role="menuitem"><span>Cut</span><span class="menu-shortcut">Ctrl+X</span></button>
+          <button id="edit-copy-btn" type="button" role="menuitem"><span>Copy</span><span class="menu-shortcut">Ctrl+C</span></button>
+          <button id="edit-paste-btn" type="button" role="menuitem"><span>Paste as Layer</span><span class="menu-shortcut">Ctrl+V</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="menu-clear-btn" type="button" role="menuitem"><span>Clear Layer / Selection</span><span class="menu-shortcut">Del</span></button>
+          <button id="menu-transform-btn" type="button" role="menuitem"><span>Free Transform</span><span class="menu-shortcut">Ctrl+T</span></button>
         </div>
       </div>
-      <span class="tb-sep"></span>
-      <button id="about-btn" type="button" title="Stage 3C notes and known limitations">Notes / Limits</button>
+
+      <div class="menu-bar-item">
+        <button id="menu-layer-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Layer</button>
+        <div id="menu-layer" class="dropdown-menu menu-dropdown" role="menu" aria-label="Layer menu">
+          <button id="menu-layer-add-btn" type="button" role="menuitem"><span>New Paint Layer</span></button>
+          <button id="menu-layer-group-btn" type="button" role="menuitem"><span>New Group</span></button>
+          <button id="menu-layer-dup-btn" type="button" role="menuitem"><span>Duplicate Active</span></button>
+          <button id="menu-layer-mask-btn" type="button" role="menuitem"><span>Add / Edit Mask</span></button>
+          <button id="menu-layer-del-btn" type="button" role="menuitem"><span>Delete Active</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button type="button" role="menuitem" data-menu-adj="hsl"><span>New Adjustment: Hue / Sat / Light</span></button>
+          <button type="button" role="menuitem" data-menu-adj="levels"><span>New Adjustment: Levels</span></button>
+          <button type="button" role="menuitem" data-menu-adj="invert"><span>New Adjustment: Invert</span></button>
+        </div>
+      </div>
+
+      <div class="menu-bar-item">
+        <button id="select-menu-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Select</button>
+        <div id="select-menu" class="dropdown-menu menu-dropdown" role="menu" aria-label="Select menu">
+          <button id="sel-all-btn" type="button" role="menuitem"><span>Select All</span><span class="menu-shortcut">Ctrl+A</span></button>
+          <button id="sel-none-btn" type="button" role="menuitem"><span>Deselect</span><span class="menu-shortcut">Ctrl+D</span></button>
+          <button id="sel-reselect-btn" type="button" role="menuitem" disabled><span>Reselect</span><span class="menu-shortcut">Ctrl+Shift+D</span></button>
+          <button id="sel-invert-btn" type="button" role="menuitem"><span>Invert</span><span class="menu-shortcut">Ctrl+Shift+I</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="sel-grow-btn" type="button" role="menuitem"><span>Grow (+2 px)</span></button>
+          <button id="sel-shrink-btn" type="button" role="menuitem"><span>Shrink (−2 px)</span></button>
+          <button id="sel-feather-btn" type="button" role="menuitem"><span>Feather (4 px)</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="sel-ants-btn" type="button" role="menuitem"><span id="sel-ants-label">Hide Marching Ants</span><span class="menu-shortcut">Ctrl+H</span></button>
+        </div>
+      </div>
+
+      <div class="menu-bar-item">
+        <button id="menu-view-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">View</button>
+        <div id="menu-view" class="dropdown-menu menu-dropdown" role="menu" aria-label="View menu">
+          <button id="menu-fit-btn" type="button" role="menuitem"><span>Fit to Window</span><span class="menu-shortcut">Ctrl+0</span></button>
+          <button id="menu-actual-btn" type="button" role="menuitem"><span>Actual Pixels (100%)</span><span class="menu-shortcut">Ctrl+1</span></button>
+          <button id="menu-zoom-in-btn" type="button" role="menuitem"><span>Zoom In</span><span class="menu-shortcut">Ctrl+=</span></button>
+          <button id="menu-zoom-out-btn" type="button" role="menuitem"><span>Zoom Out</span><span class="menu-shortcut">Ctrl+-</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="menu-rot-ccw-btn" type="button" role="menuitem"><span>Rotate −15°</span><span class="menu-shortcut">4</span></button>
+          <button id="menu-rot-cw-btn" type="button" role="menuitem"><span>Rotate +15°</span><span class="menu-shortcut">6</span></button>
+          <button id="menu-rot-reset-btn" type="button" role="menuitem"><span>Reset Rotation (0°)</span><span class="menu-shortcut">5</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="menu-flip-h-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-flip-h-chk"></span>Flip View Horizontally</span><span class="menu-shortcut">M</span></button>
+          <button id="menu-flip-v-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-flip-v-chk"></span>Flip View Vertically</span></button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="menu-canvas-only-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-canvas-only-chk"></span>Canvas-Only Mode</span><span class="menu-shortcut">Tab</span></button>
+        </div>
+      </div>
+
+      <div class="menu-bar-item">
+        <button id="menu-help-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Help</button>
+        <div id="menu-help" class="dropdown-menu menu-dropdown" role="menu" aria-label="Help menu">
+          <button id="about-btn" type="button" role="menuitem"><span>Stage 3C Notes &amp; Limitations…</span></button>
+        </div>
+      </div>
     </header>
 
     <div class="workspace">
@@ -784,7 +838,33 @@
       </ul>
     </div>
 
-    <footer id="status-bar" class="status-bar" data-testid="status-line">Initializing…</footer>
+    <footer class="status-bar">
+      <div id="status-bar" class="status-text" data-testid="status-line">Initializing…</div>
+      <div class="status-view-controls" aria-label="View controls">
+        <button id="fit-btn" type="button" title="Fit document (Ctrl+0)">Fit</button>
+        <button id="actual-btn" type="button" title="100% actual device pixels (Ctrl+1)">100%</button>
+        <button id="zoom-out-btn" type="button" title="Zoom out (Ctrl+-)">−</button>
+        <select id="zoom-select" aria-label="Zoom level">
+          <option value="0.25">25%</option>
+          <option value="0.33">33%</option>
+          <option value="0.5">50%</option>
+          <option value="0.67">67%</option>
+          <option value="1">100%</option>
+          <option value="1.5">150%</option>
+          <option value="2">200%</option>
+          <option value="3">300%</option>
+          <option value="4">400%</option>
+          <option value="8">800%</option>
+        </select>
+        <button id="zoom-in-btn" type="button" title="Zoom in (Ctrl+=)">+</button>
+        <span class="sb-sep"></span>
+        <button id="rot-ccw-btn" type="button" title="Rotate −15° (4)">⟲</button>
+        <input id="angle-input" type="text" value="0°" aria-label="View rotation angle" title="Type angle in degrees; double-click to reset to 0°">
+        <button id="rot-cw-btn" type="button" title="Rotate +15° (6)">⟳</button>
+        <button id="flip-h-btn" type="button" title="Mirror left to right (M)">⇋</button>
+        <button id="flip-v-btn" type="button" title="Mirror top to bottom">⇅</button>
+      </div>
+    </footer>
   </div>
 
   <div id="selftest-overlay"></div>

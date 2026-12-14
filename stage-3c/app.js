@@ -34,13 +34,36 @@
   const redoBtn = document.getElementById('redo-btn');
   const importBtn = document.getElementById('import-btn');
   const importFileInput = document.getElementById('import-file');
-  const exportBtn = document.getElementById('export-btn');
-  const exportMenu = document.getElementById('export-menu');
   const exportPaperBtn = document.getElementById('export-paper-btn');
   const exportTransBtn = document.getElementById('export-transparent-btn');
   const aboutBtn = document.getElementById('about-btn');
   const aboutModal = document.getElementById('about-modal');
   const aboutCloseBtn = document.getElementById('about-close-btn');
+
+  // Main menu bar DOM
+  const menuBarItems = Array.from(document.querySelectorAll('.menu-bar-item'));
+  const menuClearBtn = document.getElementById('menu-clear-btn');
+  const menuTransformBtn = document.getElementById('menu-transform-btn');
+  const menuLayerAddBtn = document.getElementById('menu-layer-add-btn');
+  const menuLayerGroupBtn = document.getElementById('menu-layer-group-btn');
+  const menuLayerDupBtn = document.getElementById('menu-layer-dup-btn');
+  const menuLayerMaskBtn = document.getElementById('menu-layer-mask-btn');
+  const menuLayerDelBtn = document.getElementById('menu-layer-del-btn');
+  const menuLayerAdjBtns = document.querySelectorAll('[data-menu-adj]');
+  const selAntsLabel = document.getElementById('sel-ants-label');
+  const menuFitBtn = document.getElementById('menu-fit-btn');
+  const menuActualBtn = document.getElementById('menu-actual-btn');
+  const menuZoomInBtn = document.getElementById('menu-zoom-in-btn');
+  const menuZoomOutBtn = document.getElementById('menu-zoom-out-btn');
+  const menuRotCcwBtn = document.getElementById('menu-rot-ccw-btn');
+  const menuRotCwBtn = document.getElementById('menu-rot-cw-btn');
+  const menuRotResetBtn = document.getElementById('menu-rot-reset-btn');
+  const menuFlipHBtn = document.getElementById('menu-flip-h-btn');
+  const menuFlipVBtn = document.getElementById('menu-flip-v-btn');
+  const menuFlipHChk = document.getElementById('menu-flip-h-chk');
+  const menuFlipVChk = document.getElementById('menu-flip-v-chk');
+  const menuCanvasOnlyBtn = document.getElementById('menu-canvas-only-btn');
+  const menuCanvasOnlyChk = document.getElementById('menu-canvas-only-chk');
 
   const fitBtn = document.getElementById('fit-btn');
   const actualBtn = document.getElementById('actual-btn');
@@ -1342,10 +1365,12 @@
   layerGroupBtn.addEventListener('click', () => { const g = history.wrapActiveInGroup(); if (!g) return; flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); });
   layerAdjBtn.addEventListener('click', ev => {
     ev.stopPropagation();
-    exportMenu.classList.remove('open');
-    selectMenu.classList.remove('open');
-    adjMenu.classList.toggle('open');
-    if (adjMenu.classList.contains('open')) positionPopupMenu(layerAdjBtn, adjMenu);
+    const wasOpen = adjMenu.classList.contains('open');
+    closeAllMenus();
+    if (!wasOpen) {
+      adjMenu.classList.add('open');
+      positionPopupMenu(layerAdjBtn, adjMenu, 4);
+    }
   });
   adjMenu.querySelectorAll('[data-add-adj]').forEach(btn => btn.addEventListener('click', () => {
     adjMenu.classList.remove('open');
@@ -1420,35 +1445,109 @@
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function positionPopupMenu(btn, menu) {
+  function positionPopupMenu(btn, menu, gap) {
+    const offset = gap !== undefined ? gap : 4;
     const r = btn.getBoundingClientRect();
-    menu.style.top = Math.round(r.bottom + 4) + 'px';
+    menu.style.top = Math.round(r.bottom + offset) + 'px';
     menu.style.left = Math.round(r.left) + 'px';
     menu.style.right = 'auto';
-    // Clamp inside viewport right edge once visible
+    // Clamp inside viewport right/bottom edges once visible
     const mr = menu.getBoundingClientRect();
     if (mr.right > window.innerWidth - 8) {
       menu.style.left = Math.max(8, Math.round(window.innerWidth - mr.width - 8)) + 'px';
     }
     if (mr.bottom > window.innerHeight - 8) {
-      menu.style.top = Math.max(8, Math.round(r.top - mr.height - 4)) + 'px';
+      menu.style.top = Math.max(8, Math.round(r.top - mr.height - offset)) + 'px';
     }
   }
-  exportBtn.addEventListener('click', ev => {
-    ev.stopPropagation();
-    selectMenu.classList.remove('open');
+
+  // ==================== MAIN MENU BAR CONTROLLER ====================
+  let openMenuItem = null;
+
+  function syncMenuItemStates() {
+    updateSelectMenuState();
+    editPasteBtn.disabled = !clipboard;
+    if (selAntsLabel) selAntsLabel.textContent = selection.visible ? 'Hide Marching Ants' : 'Show Marching Ants';
+    if (menuFlipHChk) menuFlipHChk.textContent = view.flipH ? '✓' : '';
+    if (menuFlipVChk) menuFlipVChk.textContent = view.flipV ? '✓' : '';
+    if (menuCanvasOnlyChk) menuCanvasOnlyChk.textContent = shell.classList.contains('canvas-only') ? '✓' : '';
+  }
+
+  function closeAllMenus() {
+    menuBarItems.forEach(item => {
+      item.classList.remove('open');
+      const btn = item.querySelector('.menu-bar-btn');
+      const menu = item.querySelector('.dropdown-menu');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (menu) menu.classList.remove('open');
+    });
+    openMenuItem = null;
     adjMenu.classList.remove('open');
-    exportMenu.classList.toggle('open');
-    if (exportMenu.classList.contains('open')) positionPopupMenu(exportBtn, exportMenu);
+  }
+
+  function openMenuBarItem(item) {
+    closeAllMenus();
+    if (blendMenuPopup.classList.contains('open')) cancelBlendMenuPreview();
+    const btn = item.querySelector('.menu-bar-btn');
+    const menu = item.querySelector('.dropdown-menu');
+    if (!btn || !menu) return;
+    syncMenuItemStates();
+    item.classList.add('open');
+    btn.setAttribute('aria-expanded', 'true');
+    menu.classList.add('open');
+    positionPopupMenu(btn, menu, 1);
+    openMenuItem = item;
+  }
+
+  menuBarItems.forEach(item => {
+    const btn = item.querySelector('.menu-bar-btn');
+    const menu = item.querySelector('.dropdown-menu');
+    if (btn) {
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (openMenuItem === item) closeAllMenus();
+        else openMenuBarItem(item);
+      });
+      btn.addEventListener('pointerenter', () => {
+        if (openMenuItem && openMenuItem !== item) openMenuBarItem(item);
+      });
+    }
+    if (menu) {
+      menu.addEventListener('click', ev => {
+        const mi = ev.target && ev.target.closest ? ev.target.closest('button[role="menuitem"]') : null;
+        if (mi && !mi.disabled) closeAllMenus();
+      });
+    }
   });
-  exportPaperBtn.addEventListener('click', () => { exportMenu.classList.remove('open'); exportPngBlob(true).then(b => triggerDownload(b, 'painting-on-paper.png')); });
-  exportTransBtn.addEventListener('click', () => { exportMenu.classList.remove('open'); exportPngBlob(false).then(b => triggerDownload(b, 'painting-transparent.png')); });
-  aboutBtn.addEventListener('click', ev => { ev.stopPropagation(); aboutModal.classList.toggle('open'); });
+
+  exportPaperBtn.addEventListener('click', () => { exportPngBlob(true).then(b => triggerDownload(b, 'painting-on-paper.png')); });
+  exportTransBtn.addEventListener('click', () => { exportPngBlob(false).then(b => triggerDownload(b, 'painting-transparent.png')); });
+  aboutBtn.addEventListener('click', ev => { ev.stopPropagation(); closeAllMenus(); aboutModal.classList.toggle('open'); });
   aboutCloseBtn.addEventListener('click', () => aboutModal.classList.remove('open'));
+  menuClearBtn.addEventListener('click', () => layerClearBtn.click());
+  menuTransformBtn.addEventListener('click', () => { if (transform.active) applyTransform(); else startTransform(); });
+  menuLayerAddBtn.addEventListener('click', () => layerAddBtn.click());
+  menuLayerGroupBtn.addEventListener('click', () => layerGroupBtn.click());
+  menuLayerDupBtn.addEventListener('click', () => layerDupBtn.click());
+  menuLayerMaskBtn.addEventListener('click', () => layerMaskBtn.click());
+  menuLayerDelBtn.addEventListener('click', () => layerDelBtn.click());
+  menuLayerAdjBtns.forEach(btn => btn.addEventListener('click', () => {
+    history.addAdjustmentAboveActive(btn.getAttribute('data-menu-adj'));
+    flushDirtyDocument(); renderLayersPanel(false); updateViewControls();
+  }));
+  menuFitBtn.addEventListener('click', () => fitBtn.click());
+  menuActualBtn.addEventListener('click', () => actualBtn.click());
+  menuZoomInBtn.addEventListener('click', () => zoomInBtn.click());
+  menuZoomOutBtn.addEventListener('click', () => zoomOutBtn.click());
+  menuRotCcwBtn.addEventListener('click', () => rotCcwBtn.click());
+  menuRotCwBtn.addEventListener('click', () => rotCwBtn.click());
+  menuRotResetBtn.addEventListener('click', () => { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); });
+  menuFlipHBtn.addEventListener('click', () => flipHBtn.click());
+  menuFlipVBtn.addEventListener('click', () => flipVBtn.click());
+  menuCanvasOnlyBtn.addEventListener('click', () => toggleCanvasOnly());
+
   document.addEventListener('click', () => {
-    exportMenu.classList.remove('open');
-    adjMenu.classList.remove('open');
-    selectMenu.classList.remove('open');
+    closeAllMenus();
     if (blendMenuPopup.classList.contains('open')) cancelBlendMenuPreview();
   });
 
@@ -1531,14 +1630,21 @@
   function updateSelectMenuState() {
     selReselectBtn.disabled = !selection.canReselect();
   }
-  selectMenuBtn.addEventListener('click', ev => {
-    ev.stopPropagation();
-    exportMenu.classList.remove('open');
-    adjMenu.classList.remove('open');
-    updateSelectMenuState();
-    selectMenu.classList.toggle('open');
-    if (selectMenu.classList.contains('open')) positionPopupMenu(selectMenuBtn, selectMenu);
-  });
+  function doCut() {
+    const c = Tr.cutSelection(doc, history, selection);
+    if (!c) { showNotice('Nothing to cut'); return; }
+    clipboard = c; flushDirtyDocument(); updateLayerThumb(doc.activeLayerId); updateUndoButtons();
+  }
+  function doCopy() {
+    const c = Tr.copySelection(doc, selection);
+    if (!c) { showNotice('Nothing to copy'); return; }
+    clipboard = c; showNotice('Copied selection');
+  }
+  function doPaste() {
+    if (!clipboard) { showNotice('Clipboard is empty'); return; }
+    const lay = Tr.pasteClipboard(doc, history, clipboard);
+    if (lay) { flushDirtyDocument(); updateLayerThumb(lay.id); renderLayersPanel(false); updateUndoButtons(); }
+  }
   selAllBtn.addEventListener('click', () => { selection.selectAll(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); });
   selNoneBtn.addEventListener('click', () => { selection.selectNone(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); });
   selReselectBtn.addEventListener('click', () => { if (selection.reselect()) { updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); } });
@@ -1547,21 +1653,9 @@
   selShrinkBtn.addEventListener('click', () => { selection.shrink(2); drawPersistentOverlay(); });
   selFeatherBtn.addEventListener('click', () => { selection.feather(4); drawPersistentOverlay(); });
   selAntsBtn.addEventListener('click', () => { selection.visible = !selection.visible; drawPersistentOverlay(); });
-  editCutBtn.addEventListener('click', () => {
-    const c = Tr.cutSelection(doc, history, selection);
-    if (!c) { showNotice('Nothing to cut'); return; }
-    clipboard = c; flushDirtyDocument(); updateLayerThumb(doc.activeLayerId); updateUndoButtons();
-  });
-  editCopyBtn.addEventListener('click', () => {
-    const c = Tr.copySelection(doc, selection);
-    if (!c) { showNotice('Nothing to copy'); return; }
-    clipboard = c; showNotice('Copied selection');
-  });
-  editPasteBtn.addEventListener('click', () => {
-    if (!clipboard) { showNotice('Clipboard is empty'); return; }
-    const lay = Tr.pasteClipboard(doc, history, clipboard);
-    if (lay) { flushDirtyDocument(); updateLayerThumb(lay.id); renderLayersPanel(false); updateUndoButtons(); }
-  });
+  editCutBtn.addEventListener('click', doCut);
+  editCopyBtn.addEventListener('click', doCopy);
+  editPasteBtn.addEventListener('click', doPaste);
 
   // Transform controls
   function syncTransformBar() {
@@ -2410,8 +2504,8 @@
 
   window.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') {
-      if (selectMenu.classList.contains('open') || exportMenu.classList.contains('open') || adjMenu.classList.contains('open')) {
-        ev.preventDefault(); selectMenu.classList.remove('open'); exportMenu.classList.remove('open'); adjMenu.classList.remove('open'); return;
+      if (openMenuItem || adjMenu.classList.contains('open')) {
+        ev.preventDefault(); closeAllMenus(); return;
       }
       if (transform.active) { ev.preventDefault(); cancelTransform(); return; }
       if (polyPoints.length > 0) { ev.preventDefault(); polyPoints.length = 0; polyHoverDoc = null; drawPersistentOverlay(); return; }
@@ -2435,9 +2529,9 @@
       else if (k === 'i' && ev.shiftKey) { ev.preventDefault(); selection.invert(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); }
       else if (k === 'h') { ev.preventDefault(); selection.visible = !selection.visible; drawPersistentOverlay(); }
       else if (k === 't') { ev.preventDefault(); startTransform(); }
-      else if (k === 'x') { ev.preventDefault(); editCutBtn.click(); }
-      else if (k === 'c') { ev.preventDefault(); editCopyBtn.click(); }
-      else if (k === 'v') { ev.preventDefault(); editPasteBtn.click(); }
+      else if (k === 'x') { ev.preventDefault(); doCut(); }
+      else if (k === 'c') { ev.preventDefault(); doCopy(); }
+      else if (k === 'v') { ev.preventDefault(); doPaste(); }
       else if (ev.key === '0') { ev.preventDefault(); fitBtn.click(); }
       else if (ev.key === '1') { ev.preventDefault(); actualBtn.click(); }
       else if (ev.key === '=' || ev.key === '+') { ev.preventDefault(); zoomInBtn.click(); }

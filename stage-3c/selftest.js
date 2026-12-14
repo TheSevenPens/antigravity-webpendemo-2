@@ -285,14 +285,30 @@
           document.body.click();
           return { ok, hitId: hit ? (hit.id || hit.tagName) : 'null', w: Math.round(r.width), h: Math.round(r.height) };
         }
+        const pFile = checkPopupHit('menu-file-btn', 'menu-file', '#export-paper-btn');
+        const pEdit = checkPopupHit('menu-edit-btn', 'menu-edit', '#edit-cut-btn');
+        const pLay = checkPopupHit('menu-layer-btn', 'menu-layer', '#menu-layer-add-btn');
         const pSel = checkPopupHit('select-menu-btn', 'select-menu', '#sel-all-btn');
-        const pExp = checkPopupHit('export-btn', 'export-menu', '#export-paper-btn');
+        const pView = checkPopupHit('menu-view-btn', 'menu-view', '#menu-fit-btn');
+        const pHelp = checkPopupHit('menu-help-btn', 'menu-help', '#about-btn');
         const pAdj = checkPopupHit('layer-adj-btn', 'adj-menu', '[data-add-adj="hsl"]');
         const pBld = checkPopupHit('blend-menu-btn', 'blend-menu-popup', '[data-blend-mode="multiply"]');
-        const popupsOk = pSel.ok && pExp.ok && pAdj.ok && pBld.ok;
-        check('UI-3C', 'Pen selection mode buttons, elementFromPoint-verified dropdowns (Select/Export/Adj/Blend), and transform warning all work',
+        // Verify hover-glide switches open main menu from File -> Edit automatically
+        document.getElementById('menu-file-btn').click();
+        document.getElementById('menu-edit-btn').dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+        const hoverSwitched = document.getElementById('menu-edit').classList.contains('open')
+          && !document.getElementById('menu-file').classList.contains('open');
+        document.body.click();
+        // Verify view controls live inside bottom status bar
+        const sb = document.querySelector('footer.status-bar');
+        const viewInStatusBar = Boolean(sb && sb.contains(document.getElementById('fit-btn'))
+          && sb.contains(document.getElementById('actual-btn'))
+          && sb.contains(document.getElementById('zoom-select'))
+          && sb.contains(document.getElementById('angle-input')));
+        const popupsOk = pFile.ok && pEdit.ok && pLay.ok && pSel.ok && pView.ok && pHelp.ok && pAdj.ok && pBld.ok && hoverSwitched && viewInStatusBar;
+        check('UI-3C', 'Main menu bar (File/Edit/Layer/Select/View/Help + hover-glide), status-bar view controls, Adj/Blend popups, and transform warning',
           addActive && warnVisible && popupsOk,
-          `addBtn=${addActive}, selHit=${pSel.hitId}(${pSel.ok}), expHit=${pExp.hitId}(${pExp.ok}), adjHit=${pAdj.hitId}(${pAdj.ok}), bldHit=${pBld.hitId}(${pBld.ok}), warn="${app.trClipWarn.textContent}"`);
+          `menus(F=${pFile.ok},E=${pEdit.ok},L=${pLay.ok},S=${pSel.ok},V=${pView.ok},H=${pHelp.ok},glide=${hoverSwitched}), viewInSB=${viewInStatusBar}, adj=${pAdj.ok}, bld=${pBld.ok}, warn="${app.trClipWarn.textContent}"`);
       }
       {
         // UI-3C-2: Reselect (Ctrl+Shift+D), [ ] bracket brush size hotkeys (even with slider focused), Backspace/Delete clear, and Airbrush dab-based vs timed mode!

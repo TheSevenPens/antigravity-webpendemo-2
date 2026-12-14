@@ -275,6 +275,61 @@
         check('UI-3C', 'Pen selection mode buttons, unclipped Select dropdown, and transform outside-canvas % warning all work',
           addActive && warnVisible && menuVisible, `addBtnActive=${addActive}, selectMenu=${Math.round(smRect.width)}x${Math.round(smRect.height)} (open=${menuVisible}), warnText="${app.trClipWarn.textContent}"`);
       }
+      {
+        // UI-3C-2: Reselect (Ctrl+Shift+D), [ ] bracket brush size hotkeys (even with slider focused), Backspace/Delete clear, and Airbrush dab-based vs timed mode!
+        const d = new C.CompositingDocument(80, 80, { initialLayers: 1, paperVisible: true });
+        fillRect(d.rootChildren[0], 0, 0, 80, 80, 200, 50, 50, 255);
+        app.replaceDocument(d, new C.CompositingHistory(d));
+        const s = app.getSelection();
+        s.selectRect(10, 10, 20, 20);
+        const origArea = Math.round(s.getArea());
+        s.selectNone();
+        const afterDesel = Math.round(s.getArea());
+        const canResel = s.canReselect();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', ctrlKey: true, shiftKey: true, bubbles: true }));
+        const afterResel = Math.round(s.getArea());
+
+        // [ ] bracket size hotkeys even while brush-size range slider has focus!
+        app.setBrush('round');
+        app.setBrushSize(20);
+        document.getElementById('brush-size-slider').focus();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ']', code: 'BracketRight', bubbles: true }));
+        const sizeInc = app.activeBrushConfig().size;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', bubbles: true }));
+        const sizeDec = app.activeBrushConfig().size;
+
+        // Backspace clears active layer inside selection (leaving outside untouched!), then Delete after deselect clears all!
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+        const clearedIn = d.rootChildren[0].pixels[(15 * 80 + 15) * 4 + 3] === 0;
+        const keptOut = d.rootChildren[0].pixels[(60 * 80 + 60) * 4 + 3] === 255;
+        s.selectNone();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+        const clearedAll = d.rootChildren[0].pixels[(60 * 80 + 60) * 4 + 3] === 0;
+
+        // Airbrush timed vs dab-based mode
+        const dAir = new C.CompositingDocument(80, 80, { initialLayers: 1 });
+        const engAir = new B3.BrushEngine3B(dAir, null);
+        const airCfg = B3.createDefaultBrushConfigs3B().airbrush;
+        airCfg.size = 30; airCfg.flow = 0.08; airCfg.airbrushTimed = false;
+        engAir.begin({ x: 40, y: 40, screenX: 40, screenY: 40, pressure: 1, timeMs: 0 }, airCfg, { color: { r: 0, g: 0, b: 0 } });
+        const mBefore = dAir.strokeMask[40 * 80 + 40];
+        const sprayedDabMode = engAir.advanceAirbrushClock(500);
+        const mAfterDab = dAir.strokeMask[40 * 80 + 40];
+        engAir.end({ x: 40, y: 40, screenX: 40, screenY: 40, pressure: 0, timeMs: 500 });
+
+        airCfg.airbrushTimed = true;
+        engAir.begin({ x: 40, y: 40, screenX: 40, screenY: 40, pressure: 1, timeMs: 0 }, airCfg, { color: { r: 0, g: 0, b: 0 } });
+        const sprayedTimedMode = engAir.advanceAirbrushClock(500);
+        const mAfterTimed = dAir.strokeMask[40 * 80 + 40];
+        engAir.end({ x: 40, y: 40, screenX: 40, screenY: 40, pressure: 0, timeMs: 500 });
+
+        const ok = origArea === 400 && afterDesel === 0 && canResel && afterResel === 400
+          && sizeInc > 20 && sizeDec === 20
+          && clearedIn && keptOut && clearedAll
+          && sprayedDabMode === 0 && Math.abs(mAfterDab - mBefore) < 1e-6 && sprayedTimedMode > 0 && mAfterTimed > mBefore + 0.2;
+        check('UI-3C-2', 'Reselect (Ctrl+Shift+D), [ ] size hotkeys, Backspace/Delete clear, and Airbrush dab-based vs timed mode',
+          ok, `resel(${origArea}->${afterDesel}->${afterResel}), size(20->${sizeInc}->${sizeDec}), clear(in=${clearedIn},out=${keptOut},all=${clearedAll}), air(dabSprays=${sprayedDabMode},timedSprays=${sprayedTimedMode})`);
+      }
     } catch (err) {
       check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));
     }

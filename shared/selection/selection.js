@@ -140,6 +140,7 @@
     this.bounds = null; // { x, y, w, h } | null
     this.visible = true; // marching ants visibility (Ctrl+H hides without deselecting)
     this._segments = null; // cached merged marching-ants line segments [x0, y0, x1, y1, ...]
+    this._lastSnapshot = null; // saved before Deselect so Reselect (Ctrl+Shift+D) restores it!
     this.version = 0;
   }
 
@@ -212,12 +213,25 @@
   };
 
   SelectionMask.prototype.selectNone = function () {
-    if (this.hasSelection) this.mask.data.fill(0);
+    if (this.hasSelection) {
+      this._lastSnapshot = this.snapshot();
+      this.mask.data.fill(0);
+    }
     this.hasSelection = false;
     this.mask.enabled = false;
     this.bounds = null;
     this._segments = null;
     this.version++;
+  };
+
+  SelectionMask.prototype.canReselect = function () {
+    return Boolean(this._lastSnapshot && this._lastSnapshot.hasSelection);
+  };
+
+  SelectionMask.prototype.reselect = function () {
+    if (!this.canReselect()) return false;
+    this.restore(this._lastSnapshot);
+    return true;
   };
 
   SelectionMask.prototype.invert = function () {

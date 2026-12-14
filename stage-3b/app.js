@@ -58,6 +58,8 @@
   const brushSizeNum = document.getElementById('brush-size-num');
   const brushOpSlider = document.getElementById('brush-op-slider');
   const brushOpNum = document.getElementById('brush-op-num');
+  const airbrushModeRow = document.getElementById('airbrush-mode-row');
+  const airbrushTimedCb = document.getElementById('airbrush-timed-cb');
   const brushSettingsBtn = document.getElementById('brush-settings-btn');
 
   const bsBackdrop = document.getElementById('brush-settings-backdrop');
@@ -94,6 +96,8 @@
   const bsSpacingNum = document.getElementById('bs-spacing-num');
   const bsMinw = document.getElementById('bs-minw');
   const bsMinwNum = document.getElementById('bs-minw-num');
+  const bsAirbrushTimedRow = document.getElementById('bs-airbrush-timed-row');
+  const bsAirbrushTimed = document.getElementById('bs-airbrush-timed');
   const bsRateRow = document.getElementById('bs-rate-row');
   const bsRate = document.getElementById('bs-rate');
   const bsRateNum = document.getElementById('bs-rate-num');
@@ -520,8 +524,14 @@
     bsHardness.value = bsHardnessNum.value = String(Math.round((cfg.hardness !== undefined ? cfg.hardness : 1) * 100));
     bsSpacing.value = bsSpacingNum.value = String(Math.round((cfg.spacing || 0.15) * 100));
     bsMinw.value = bsMinwNum.value = String(cfg.minWidth || 0);
-    bsRateRow.style.display = cfg.id === 'airbrush' ? 'grid' : 'none';
-    if (cfg.id === 'airbrush') bsRate.value = bsRateNum.value = String(cfg.rateHz || 60);
+    const isAir = cfg.id === 'airbrush';
+    const airTimed = cfg.airbrushTimed !== false;
+    airbrushModeRow.style.display = isAir ? 'flex' : 'none';
+    airbrushTimedCb.checked = airTimed;
+    bsAirbrushTimedRow.style.display = isAir ? 'flex' : 'none';
+    bsAirbrushTimed.checked = airTimed;
+    bsRateRow.style.display = (isAir && airTimed) ? 'grid' : 'none';
+    if (isAir) bsRate.value = bsRateNum.value = String(cfg.rateHz || 60);
 
     bsTipBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tip') === (cfg.tip || 'round')));
     bsAngleMode.value = cfg.angleMode || 'fixed';
@@ -581,6 +591,16 @@
   bindPairedControl(bsSpacing, bsSpacingNum, v => { activeBrushConfig().spacing = v / 100; renderBrushPreview(); });
   bindPairedControl(bsMinw, bsMinwNum, v => { activeBrushConfig().minWidth = v; renderBrushPreview(); });
   bindPairedControl(bsRate, bsRateNum, v => { activeBrushConfig().rateHz = v; renderBrushPreview(); });
+  function setAirbrushTimed(val) {
+    brushConfigs.airbrush.airbrushTimed = Boolean(val);
+    airbrushTimedCb.checked = brushConfigs.airbrush.airbrushTimed;
+    bsAirbrushTimed.checked = brushConfigs.airbrush.airbrushTimed;
+    bsRateRow.style.display = (currentBrushId === 'airbrush' && brushConfigs.airbrush.airbrushTimed) ? 'grid' : 'none';
+    if (bsBackdrop.classList.contains('open')) renderBrushPreview();
+    updateViewControls();
+  }
+  airbrushTimedCb.addEventListener('change', () => setAirbrushTimed(airbrushTimedCb.checked));
+  bsAirbrushTimed.addEventListener('change', () => setAirbrushTimed(bsAirbrushTimed.checked));
 
   bsTipBtns.forEach(b => b.addEventListener('click', () => { activeBrushConfig().tip = b.getAttribute('data-tip'); syncBrushControls(); }));
   bsAngleMode.addEventListener('change', () => { activeBrushConfig().angleMode = bsAngleMode.value; renderBrushPreview(); });
@@ -1690,7 +1710,29 @@
   paintModeRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eraseMode = r.value === 'erase'; updateViewControls(); } }));
   eyedropperRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) eyedropperMode = r.value; }));
 
-  function isTextFocused() { const el = document.activeElement; return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')); }
+  function isTextFocused() {
+    const el = document.activeElement;
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+    if (el.tagName === 'INPUT') {
+      const t = (el.type || 'text').toLowerCase();
+      return t === 'text' || t === 'number' || t === 'search' || t === 'email' || t === 'url' || t === 'password';
+    }
+    return false;
+  }
+  function stepBrushSize(dir) {
+    const cfg = activeBrushConfig();
+    const cur = cfg.size;
+    let delta;
+    if (dir < 0) {
+      delta = cur <= 10 ? 1 : cur <= 20 ? 2 : cur <= 60 ? 5 : cur <= 120 ? 10 : 20;
+    } else {
+      delta = cur < 10 ? 1 : cur < 20 ? 2 : cur < 60 ? 5 : cur < 120 ? 10 : 20;
+    }
+    cfg.size = Math.max(1, Math.min(200, Math.round(cur + dir * delta)));
+    syncBrushControls();
+    drawPersistentOverlay();
+  }
   function toggleCanvasOnly() { shell.classList.toggle('canvas-only'); }
 
   window.addEventListener('keydown', ev => {
@@ -1714,13 +1756,14 @@
       else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); zoomOutBtn.click(); }
       return;
     }
+    if (ev.key === 'Backspace' || ev.key === 'Delete') { ev.preventDefault(); layerClearBtn.click(); return; }
+    if (ev.key === '[' || ev.code === 'BracketLeft') { ev.preventDefault(); stepBrushSize(-1); return; }
+    if (ev.key === ']' || ev.code === 'BracketRight') { ev.preventDefault(); stepBrushSize(1); return; }
     if (ev.key === '4') rotCcwBtn.click();
     else if (ev.key === '6') rotCwBtn.click();
     else if (ev.key === '5') { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); }
     else if (ev.key === 'm' || ev.key === 'M') flipHBtn.click();
     else if (ev.key === 'x' || ev.key === 'X') swapColours();
-    else if (ev.key === '[') { activeBrushConfig().size = Math.max(1, activeBrushConfig().size - 2); syncBrushControls(); }
-    else if (ev.key === ']') { activeBrushConfig().size = Math.min(200, activeBrushConfig().size + 2); syncBrushControls(); }
   });
   window.addEventListener('keyup', ev => { if (ev.code === 'Space') { spaceDown = false; if (activeMode !== 'pan') viewCanvas.classList.remove('panning'); } });
   window.addEventListener('beforeunload', ev => { if (history && history.hasUnsavedChanges) { ev.preventDefault(); ev.returnValue = ''; } });

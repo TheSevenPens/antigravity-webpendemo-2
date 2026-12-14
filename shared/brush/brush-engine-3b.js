@@ -52,6 +52,7 @@
         spacing: 0.25,
         flow: 0.04,
         rateHz: 60,
+        airbrushTimed: true,
         minWidth: 6,
         taper: 0,
         angleDeg: 0,
@@ -520,7 +521,7 @@
       this.carry += remaining;
     }
 
-    if (cfg.id === 'airbrush' && docPt.timeMs !== undefined) {
+    if (cfg.id === 'airbrush' && cfg.airbrushTimed !== false && docPt.timeMs !== undefined) {
       this.advanceAirbrushClock(docPt.timeMs, pt);
     }
     this.lastPt = pt;
@@ -543,8 +544,8 @@
       speedNorm
     });
     if (!stabPt) {
-      // String is slack; still tick airbrush clock if held still
-      if (this.config.id === 'airbrush' && sample.timeMs !== undefined) {
+      // String is slack; still tick airbrush clock if held still and timed mode is enabled
+      if (this.config.id === 'airbrush' && this.config.airbrushTimed !== false && sample.timeMs !== undefined) {
         this.advanceAirbrushClock(sample.timeMs);
       }
       return;
@@ -555,7 +556,7 @@
   };
 
   BrushEngine3B.prototype.advanceAirbrushClock = function (nowMs, ptOverride) {
-    if (!this.active || !this.config || this.config.id !== 'airbrush') return 0;
+    if (!this.active || !this.config || this.config.id !== 'airbrush' || this.config.airbrushTimed === false) return 0;
     const pt = ptOverride || this.lastPt;
     if (!pt) return 0;
     const interval = 1000 / Math.max(1, this.config.rateHz || 60);

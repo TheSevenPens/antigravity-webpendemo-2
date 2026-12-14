@@ -370,6 +370,11 @@
             <input id="brush-op-slider" type="range" min="1" max="100" step="1" value="100">
             <input id="brush-op-num" type="number" min="1" max="100" step="1" value="100" aria-label="Brush opacity percent">
           </div>
+          <div id="airbrush-mode-row" class="mode-row" style="display:none;margin-top:5px;">
+            <label title="When checked, airbrush sprays continuously while held still. Uncheck for normal dab-based digital airbrush (movement only).">
+              <input id="airbrush-timed-cb" type="checkbox" checked> Spray over time (hold still)
+            </label>
+          </div>
           <button id="brush-settings-btn" type="button" class="panel-btn full">Brush settings…</button>
         </section>
 
@@ -495,6 +500,9 @@
               <div class="slider-row"><label for="bs-hardness">Hardness</label><input id="bs-hardness" type="range" min="0" max="100" step="1" value="100"><input id="bs-hardness-num" type="number" min="0" max="100" step="1" value="100"></div>
               <div class="slider-row"><label for="bs-spacing">Spacing %</label><input id="bs-spacing" type="range" min="5" max="100" step="1" value="15"><input id="bs-spacing-num" type="number" min="5" max="100" step="1" value="15"></div>
               <div class="slider-row"><label for="bs-minw">Min width</label><input id="bs-minw" type="range" min="0" max="20" step="0.5" value="1.5"><input id="bs-minw-num" type="number" min="0" max="20" step="0.5" value="1.5"></div>
+              <label id="bs-airbrush-timed-row" style="display:none;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                <input id="bs-airbrush-timed" type="checkbox" checked> Spray over time (uncheck for dab-based)
+              </label>
               <div id="bs-rate-row" class="slider-row"><label for="bs-rate">Rate Hz</label><input id="bs-rate" type="range" min="10" max="120" step="5" value="60"><input id="bs-rate-num" type="number" min="10" max="120" step="5" value="60"></div>
             </div>
 

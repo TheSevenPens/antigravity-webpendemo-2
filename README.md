@@ -1,6 +1,6 @@
 # antigravity-webpendemo-2
 
-Stages 1, 2, 3A, 3B, and 3C built from scratch from the [*Build a pen web app*](https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/README.md) guide and stage specs ([Stage 1–2: devnotes#88](https://github.com/TheSevenPens/devnotes/issues/88), [Stage 3: devnotes#95](https://github.com/TheSevenPens/devnotes/issues/95)).
+Stages 1, 2, 3A, 3B, 3C, 4A, and 4B built from scratch from the [*Build a pen web app*](https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/README.md) guide and stage specs ([Stage 1–2: devnotes#88](https://github.com/TheSevenPens/devnotes/issues/88), [Stage 3: devnotes#95](https://github.com/TheSevenPens/devnotes/issues/95), [Stage 4: devnotes#99](https://github.com/TheSevenPens/devnotes/issues/99)).
 
 Built with zero runtime build step and zero npm dependencies: classic static HTML/CSS/JS scripts that run identically from disk (`file://`), through a local dev server with live-reload injection, and from a GitHub Pages subpath (`/antigravity-webpendemo-2/`).
 
@@ -10,7 +10,9 @@ Built with zero runtime build step and zero npm dependencies: classic static HTM
 - **`stage-2/`** (`stage-2-done`) — **Stage 2: Painter** (real-pen tested by Seven).
 - **`stage-3a/`** (`stage-3a-done`) — **Stage 3A: Compositing** (17 W3C+Add blend modes, isolated & pass-through groups, clipping runs, layer/group/adjustment masks, Invert/HSL/Levels adjustments, live stroke in tree, lazy per-tile below-layer cache; *real-pen test pending*).
 - **`stage-3b/`** (`stage-3b-done`) — **Stage 3B: Brushes that move paint** (premultiplied Smudge & Blender, 6-input × 6-setting Dynamics with per-pairing curves, backward-sampled Tips, document-fixed Texture LUTs, screen-pixel Pulled-String Stabiliser, document-space Symmetry, 7-category Brush Settings panel; *real-pen test pending*).
-- **`stage-3c/`** (`stage-3c-done`) — **Stage 3C: Selections, transforms & fill** (mask-backed Rect/Ellipse/non-zero Lasso/Polygon/Magic Wand, pen mode buttons, cached marching ants, cut/copy/paste, floating premultiplied Nearest/Bilinear/Bicubic Transforms with edge-clipping warning, non-recursive Fill Bucket with gap closing ON by default & expand; *real-pen test pending*).
+- **`stage-3c/`** (`stage-3c-done`, `stage-3-final`) — **Stage 3C: Selections, transforms & fill** (mask-backed Rect/Ellipse/non-zero Lasso/Polygon/Magic Wand, pen mode buttons, cached marching ants, cut/copy/paste, floating premultiplied Nearest/Bilinear/Bicubic Transforms with edge-clipping warning, non-recursive Fill Bucket with gap closing ON by default & expand, main menu bar, central hotkey registry, collapsible sidebar panels; *real-pen test pending*).
+- **`stage-4a/`** (`stage-4a-done`) — **Stage 4A: Documents & tabs** (multi-document tab strip with overflow menu, revision-based unsaved tracking including two-half save-while-painting, pixel-only New Document dialog with presets & shared app-wide memory/undo budget, Open Image as reference doc + drag-and-drop, cross-document Eyedropper & Copy/Paste as floating transform, empty-window state; *real-pen test pending*).
+- **`stage-4b/`** (`stage-4b-done`) — **Stage 4B: Saving, opening & autosave** (deterministic OpenRaster `.ora` + `pw:` namespace extensions + pre-baked fallbacks, zero-DOM ZIP & exact-alpha PNG encoder/decoder, off-thread Web Worker encoding with per-layer encode caching, FSAA `Save`/`Save as…`/`Open…`/`Open recent` + byte-identical download fallback, atomic IndexedDB autosave with Web Locks multi-tab isolation & crash recovery, `Help → Storage & Autosave…`; *real-pen test pending*).
 
 ## Shared UI-Free Engine (`shared/`)
 
@@ -24,6 +26,9 @@ Built with zero runtime build step and zero npm dependencies: classic static HTM
 - `shared/brush/` — `brush.js` (Stage 1), `painter-brush.js` (Stage 2/3A), `smudge.js`, `dynamics.js`, `stroke-mods.js`, `brush-engine-3b.js` (Stage 3B/3C).
 - `shared/selection/` — `selection.js` (`SelectionMask`, shapes, non-zero lasso, feather/grow/shrink, Magic Wand, cached marching ants) and `fill.js` (non-recursive scanline Fill Bucket with gap closing & expand).
 - `shared/transform/` — `transform.js` (`TransformSession`, exact quarter turns, premultiplied Nearest/Bilinear/Bicubic resampling, outside-canvas warning, cut/copy/paste).
+- `shared/documents/` — `document-manager.js` (`DocumentSession`, `DocumentManager`, presets, shared memory & undo budgets, `isSameEntry()` deduplication, right-then-left tab close rules).
+- `shared/file/` — Zero-DOM OpenRaster stack: `crc32.js`, deterministic `zip.js`, exact-alpha `png.js`, namespace-aware `openraster.js`, off-thread `ora-worker.js` + `worker-client.js`, IndexedDB `recent-store.js`, and `save-controller.js`.
+- `shared/autosave/` — `autosave.js` (atomic new-key → pointer → delete-old IndexedDB & memory stores, pause + 60s scheduler, Web Locks live-instance isolation & crash recovery).
 - `shared/replay/` — Stroke recording JSON serializer, synthetic generators, and bundled Stroke Corpus v8 recording.
 
 ## How to run
@@ -65,6 +70,11 @@ dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-3b/inde
 dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage3b --scales 1,1.25,1.5,2,2.25,3
 dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-3c/index.html --scales 1,1.25,1.5,2,2.25,3
 dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage3c --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-4a/index.html --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage4a --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-4b/format-test.html --scales 1
+dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-4b/index.html --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage4b --scales 1,2,3
 
 # Visible-GPU speed benchmarks (4000x3000 @ 2.25x scale)
 dotnet run --project test\PenHarness.csproj --no-build -- pf8 stage-3c/index.html --visible --scale 2.25 --brushes round,airbrush,eraser,pencil,smudge,blender
@@ -76,7 +86,7 @@ dotnet run --project test\PenHarness.csproj --no-build -- perf-stage3c --visible
 ## Real-pen testing status
 
 - **Stage 1 & Stage 2:** real-pen tested by Seven (passed).
-- **Stage 3A, 3B, 3C:** automated checks complete; **real-pen testing is `pending`** for human verification with physical drawing-tablet hardware. None of Stage 3A/3B/3C is claimed finished until real-pen testing passes.
+- **Stage 3A, 3B, 3C, 4A, 4B:** automated checks complete; **real-pen testing is `pending`** for human verification with physical drawing-tablet hardware. None of Stage 3 or Stage 4 is claimed finished until real-pen testing passes.
 
 ## Attribution
 

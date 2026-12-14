@@ -20,6 +20,7 @@
   const FW = global.PenKernel.fileWorker;
   const Rec = global.PenKernel.recentStore;
   const SC = global.PenKernel.saveController;
+  const AS = global.PenKernel.autosave;
 
   const params = new URLSearchParams(window.location.search);
   const docParam = params.get('doc') || '4000x3000';
@@ -2759,6 +2760,7 @@
     syncToolOptionsUI();
     drawPersistentOverlay();
     updateViewControls();
+    autosaveManager.notifyIdle();
   }
 
   function cancelTransform() {
@@ -2769,6 +2771,7 @@
     syncToolOptionsUI();
     drawPersistentOverlay();
     updateViewControls();
+    autosaveManager.notifyIdle();
   }
 
   trApplyBtn.addEventListener('click', applyTransform);
@@ -3227,6 +3230,7 @@
       const res = engine.end(s, history);
       if (res && res.layerId !== null) updateLayerThumb(res.layerId);
       updateUndoButtons();
+      autosaveManager.notifyIdle();
     } else if (engine.active) {
       const pt = engine.move(s);
       if (pt) { lastLiveRawP = pt.smoothedPressure; lastLiveCurvedP = pt.curvedPressure; }
@@ -3868,18 +3872,157 @@
     return found;
   };
 
-  // Wire docManager onChange to keep tab unsaved dots & status bar fresh
-  docManager.onChange = function () {
+  // ==================== STAGE 4B: AUTOSAVE & CRASH RECOVERY ====================
+  const autosaveManager = AS.createAutosaveManager({
+    workerClient,
+    isBusy: () => Boolean(engine.active || (transform && transform.active)),
+    onStorageError: msg => showNotice(msg)
+  });
+
+  // Delete autosave snapshot when a document is saved or closed without saving (SV4!)
+  onSessionSavedHooks.push(session => autosaveManager.clearDocument(session));
+  onSessionClosedHooks.push(session => autosaveManager.clearDocument(session));
+
+  // Snapshot unsaved documents when tab goes hidden (Page 16: visibilitychange -> hidden)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      autosaveManager.snapshotAllUnsaved(docManager.sessions);
+    }
+  });
+
+  let pendingRecoveryItems = [];
+  let discardConfirmArmed = false;
+  let recoveryThumbUrls = [];
+  function revokeRecoveryThumbUrls() {
+    for (let i = 0; i < recoveryThumbUrls.length; i++) URL.revokeObjectURL(recoveryThumbUrls[i]);
+    recoveryThumbUrls.length = 0;
+  }
+
+  function formatRecoveryTime(ts) {
+    try {
+      const d = new Date(ts);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return `${hh}:${mm}, ${d.getDate()} ${months[d.getMonth()]}`;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function openRecoveryDialog(items) {
+    if (!recBackdrop || !recListEl || !items || items.length === 0) return;
+    pendingRecoveryItems = items.slice();
+    discardConfirmArmed = false;
+    if (recDiscardBtn) recDiscardBtn.textContent = 'Discard all';
+    revokeRecoveryThumbUrls();
+    recListEl.textContent = '';
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const row = document.createElement('label');
+      row.className = 'recovery-row';
+      row.setAttribute('data-rec-key', it.docKey);
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = true;
+      cb.setAttribute('data-rec-idx', String(i));
+      row.appendChild(cb);
+      if (it.thumbnailPng && it.thumbnailPng.length > 0) {
+        const url = URL.createObjectURL(new Blob([it.thumbnailPng], { type: 'image/png' }));
+        recoveryThumbUrls.push(url);
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = '';
+        row.appendChild(img);
+      }
+      const meta = document.createElement('div');
+      meta.className = 'recovery-meta';
+      const ttl = document.createElement('span');
+      ttl.className = 'recovery-title';
+      ttl.textContent = it.name;
+      const tm = document.createElement('span');
+      tm.className = 'recovery-time';
+      tm.textContent = 'Unsaved changes from ' + formatRecoveryTime(it.updatedAt);
+      meta.append(ttl, tm);
+      row.appendChild(meta);
+      recListEl.appendChild(row);
+    }
+    recBackdrop.classList.add('open');
+  }
+
+  function closeRecoveryDialog() {
+    if (recBackdrop) recBackdrop.classList.remove('open');
+    discardConfirmArmed = false;
+    if (recDiscardBtn) recDiscardBtn.textContent = 'Discard all';
+    revokeRecoveryThumbUrls();
+  }
+
+  async function recoverSelectedSnapshots() {
+    if (!recListEl) return [];
+    const checks = Array.from(recListEl.querySelectorAll('input[type="checkbox"][data-rec-idx]'));
+    const recovered = [];
+    for (let i = 0; i < checks.length; i++) {
+      const idx = parseInt(checks[i].getAttribute('data-rec-idx'), 10);
+      const item = pendingRecoveryItems[idx];
+      if (!item) continue;
+      if (checks[i].checked) {
+        const res = await openOraBytes(item.bytes, item.name, item.handle || null, { initialUnsaved: true, silent: true });
+        if (res.ok && res.session) {
+          recovered.push(res.session);
+          // Re-snapshot under THIS instance so it stays protected until saved, then remove old instance's entry
+          autosaveManager.notifyChange(res.session);
+          await autosaveManager.deleteSnapshotEntry(item.docKey);
+        }
+      }
+    }
+    pendingRecoveryItems = [];
+    closeRecoveryDialog();
+    return recovered;
+  }
+
+  async function discardAllRecoverySnapshots(force) {
+    if (!force && !discardConfirmArmed) {
+      discardConfirmArmed = true;
+      if (recDiscardBtn) recDiscardBtn.textContent = 'Confirm discard all';
+      return false;
+    }
+    for (let i = 0; i < pendingRecoveryItems.length; i++) {
+      await autosaveManager.deleteSnapshotEntry(pendingRecoveryItems[i].docKey);
+    }
+    pendingRecoveryItems = [];
+    closeRecoveryDialog();
+    return true;
+  }
+
+  if (recRecoverBtn) recRecoverBtn.addEventListener('click', () => recoverSelectedSnapshots());
+  if (recDiscardBtn) recDiscardBtn.addEventListener('click', () => discardAllRecoverySnapshots(false));
+  if (recCloseBtn) recCloseBtn.addEventListener('click', closeRecoveryDialog);
+
+  async function checkStartupRecovery() {
+    const items = await autosaveManager.findRecoverableSnapshots();
+    if (items.length > 0) openRecoveryDialog(items);
+    return items;
+  }
+
+  // Wire docManager onChange to keep tab unsaved dots, status bar & autosave schedule fresh
+  docManager.onChange = function (reason, detail) {
     updateDocumentTitleAndTabs();
     syncDocumentDependentControls();
+    if (reason === 'history' && detail && detail.session) {
+      autosaveManager.notifyChange(detail.session);
+    }
   };
 
   renderTabs();
   syncDocumentDependentControls();
   refreshRecentUI();
+  if (!params.has('selftest')) {
+    checkStartupRecovery();
+  }
 
   const api = {
-    docManager, workerClient, recentStore, saveController,
+    docManager, workerClient, recentStore, saveController, autosaveManager,
     display, engine, brushConfigs, colourState, stabiliserState, symmetryState, hotkeys,
     viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256,
     curveCanvas, previewCanvas, bsBackdrop, canvasNotice, svCanvas, hueCanvas,
@@ -3891,6 +4034,7 @@
     openImageSourceAsDocument, openImageFileAsDocument,
     doSave, doOpenDialog, openOraBytes, openFromFileHandle, openFileObject,
     refreshRecentUI, openStorageDialog, closeStorageDialog, showFileMessage, closeFileMessage,
+    checkStartupRecovery, openRecoveryDialog, closeRecoveryDialog, recoverSelectedSnapshots, discardAllRecoverySnapshots,
     getLastFileMessage: () => lastFileMessage,
     onSessionSavedHooks, onSessionClosedHooks,
     requestSwitchToSession, requestSwitchDelta, requestCloseSession,

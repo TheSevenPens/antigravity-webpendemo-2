@@ -341,6 +341,40 @@
         </dd>
       </dl>
     </section>
+
+    <section class="stage-card" id="stage-4b">
+      <div class="stage-header">
+        <h2>Stage 4B: Saving, Opening &amp; Autosave</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: OR1–OR8 (8/8) + SV1–SV4 (7/7 × 6 scales) + CDP Kill-Process Recovery (3/3) PASS</span>
+          <span class="badge warn">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Lossless OpenRaster (<code>.ora</code>) file format with app-owned <code>pw:</code> namespace extensions and pre-baked fallbacks for other apps, zero-DOM deterministic ZIP &amp; exact-alpha PNG encoder/decoder, off-thread Web Worker encoding with per-layer encode caching, File System Access API (<code>Save</code>/<code>Save as…</code>/<code>Open…</code>/<code>Open recent</code>) + byte-identical download fallback, and atomic IndexedDB autosave with multi-tab Web Locks isolation and crash recovery.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-4b/index.html">Open Stage 4B App</a>
+        <a class="btn" href="stage-4b/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-4b/format-test.html">Run OR1–OR8 Format Checks</a>
+        <a class="btn" href="stage-4b/checks-report.html">Checks Report</a>
+        <a class="btn" href="stage-4b/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-4b-done</code> (automated complete; real-pen test pending)</dd>
+        <dt>Known limitations</dt>
+        <dd>Layers outside the canvas in external apps' <code>.ora</code> files are cut off on open with a warning; other apps see pre-baked fallbacks for masks/clipping and empty placeholders for adjustments (<code>mergedimage.png</code> always matches exactly); where the File System Access API is absent (Firefox/Safari), every Save triggers a new download and <code>Open recent</code> is hidden; autosave is a browser-storage crash safety net, not permanent storage; browser-reserved shortcuts (<code>Ctrl+N</code>, <code>Ctrl+W</code>, <code>Ctrl+Tab</code>) work via menus/tabs or <code>Alt+N</code>/<code>Alt+W</code>/<code>Alt+[</code>/<code>Alt+]</code>; no external ORA app (Krita/GIMP/MyPaint) was installed on the build machine for manual cross-app launch; touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/stage-4b-saving-and-opening.md">Stage 4B: saving and opening</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/stage-4-documents.md">Stage 4 overview</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/documents/15-the-file-format.md">15. The file format</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/documents/16-saving-opening-and-autosave.md">16. Saving, opening and autosave</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
   </main>
 </body>
 </html>

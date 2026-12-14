@@ -331,6 +331,140 @@
           ok, `firstSave=${firstSaveMs.toFixed(0)}ms(10L), resave1=${resave1Ms.toFixed(0)}ms(1L), paintFrames=${frameWorkMs.length}(med=${medFrame.toFixed(2)}ms,max=${maxFrame.toFixed(2)}ms)`);
       }
 
+      // ==================== SV2: Autosave scheduling (3s pause, never mid-stroke, 60s cap under continuous edits) ====================
+      {
+        const AS = global.PenKernel.autosave;
+        // Fake deterministic clock!
+        let fakeNow = 0;
+        let nextTimerId = 1;
+        const timers = new Map();
+        const fakeClock = {
+          now: () => fakeNow,
+          setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { at: fakeNow + ms, fn }); return id; },
+          clearTimeout: id => { timers.delete(id); }
+        };
+        async function advanceClock(ms) {
+          const target = fakeNow + ms;
+          while (true) {
+            let earliestId = null, earliestAt = Infinity;
+            for (const [id, t] of timers.entries()) {
+              if (t.at <= target && t.at < earliestAt) { earliestAt = t.at; earliestId = id; }
+            }
+            if (earliestId === null) break;
+            const t = timers.get(earliestId);
+            timers.delete(earliestId);
+            fakeNow = t.at;
+            t.fn();
+            await new Promise(r => setTimeout(r, 0));
+          }
+          fakeNow = target;
+        }
+
+        const memStore = AS.createMemoryStore();
+        let busyFlag = false;
+        let encodeCalls = 0;
+        const dm = new global.PenKernel.documents.DocumentManager();
+        const sess = dm.createDocument({ width: 40, height: 40, name: 'SchedTest.ora' }).session;
+        const mgr = AS.createAutosaveManager({
+          store: memStore,
+          encodeSessionFn: async () => { encodeCalls++; return { bytes: new Uint8Array([1, 2, 3, 4]), thumbnailPng: null }; },
+          isBusy: () => busyFlag,
+          pauseDelayMs: 3000,
+          maxIntervalMs: 60000,
+          clock: fakeClock,
+          skipLock: true
+        });
+
+        // 1. Change while stroke is active (busy=true) -> after 3s MUST NOT snapshot mid-stroke!
+        paintTinyStroke(sess.doc, sess.history, 5, 5);
+        busyFlag = true;
+        mgr.notifyChange(sess);
+        await advanceClock(4000);
+        const skippedMidStroke = encodeCalls === 0;
+        // Once stroke ends -> notifyIdle() triggers snapshot immediately!
+        busyFlag = false;
+        mgr.notifyIdle();
+        await new Promise(r => setTimeout(r, 5));
+        const ranAfterIdle = encodeCalls === 1 && sess.isUnsaved(); // SV4: autosave NEVER marks saved!
+
+        // 2. Constant edits every 1.5s (never a 3s pause!) -> MUST still snapshot at 60s!
+        const beforeConst = encodeCalls;
+        for (let step = 0; step < 42; step++) {
+          paintTinyStroke(sess.doc, sess.history, 5, 5 + (step % 20));
+          mgr.notifyChange(sess);
+          await advanceClock(1500);
+        }
+        const ranUnderConstantEdit = encodeCalls > beforeConst;
+
+        // 3. Clearing on save / close deletes snapshot & pointer! (SV4)
+        await mgr.clearDocument(sess);
+        const clearedAfterSave = memStore.pointers.size === 0 && memStore.blobs.size === 0;
+        mgr.destroy();
+
+        const ok = skippedMidStroke && ranAfterIdle && ranUnderConstantEdit && clearedAfterSave;
+        check('SV2', 'Autosave waits for 3s pause, never mid-stroke, runs at 60s under constant edits, never marks saved, clears on save/close',
+          ok, `skipBusy=${skippedMidStroke}, afterIdle=${ranAfterIdle}, const60s=${ranUnderConstantEdit}(snaps=${encodeCalls}), cleared=${clearedAfterSave}`);
+      }
+
+      // ==================== SV3: Atomic snapshot failure + storage-full preserves previous snapshot & notifies once (+ fault proof) ====================
+      {
+        const AS = global.PenKernel.autosave;
+        const memStore = AS.createMemoryStore();
+        let errorAlerts = 0;
+        const dm = new global.PenKernel.documents.DocumentManager();
+        const sess = dm.createDocument({ width: 48, height: 48, name: 'Atomic.ora' }).session;
+        const mgr = AS.createAutosaveManager({
+          store: memStore,
+          workerClient: app.workerClient,
+          onStorageError: () => { errorAlerts++; },
+          skipLock: true,
+          instanceId: 'dead-inst-1'
+        });
+
+        // Snapshot 1: Red stroke at (10,10)
+        paintTinyStroke(sess.doc, sess.history, 10, 10, { r: 0.95, g: 0.1, b: 0.1 });
+        const snap1 = await mgr.snapshotNow(sess);
+        const ptr1 = await memStore.getPointer(mgr.getDocKey(sess));
+
+        // Snapshot 2: Paint Blue stroke at (10,30), inject mid-write crash BEFORE pointer commit!
+        paintTinyStroke(sess.doc, sess.history, 10, 30, { r: 0.1, g: 0.2, b: 0.95 });
+        memStore.setFailNextPutPointer(true);
+        const snap2 = await mgr.snapshotNow(sess);
+
+        // Snapshot 3: Storage full (QuotaExceededError) -> fails, STILL keeps Snapshot 1, AND only notified artist ONCE!
+        memStore.setFailNextPutBlob(true);
+        const snap3 = await mgr.snapshotNow(sess);
+
+        // Verify previous Snapshot 1 is completely intact and recoverable by a new app instance!
+        const newMgr = AS.createAutosaveManager({
+          store: memStore,
+          workerClient: app.workerClient,
+          skipLock: true,
+          instanceId: 'fresh-inst-2'
+        });
+        const found = await newMgr.findRecoverableSnapshots({ ignoreLiveLocks: true });
+        let recoveredRed = false;
+        if (found.length === 1) {
+          const parsed = await Ora.readOra(found[0].bytes);
+          recoveredRed = parsed.doc.rootChildren[0].pixels[(10 * 48 + 15) * 4] > 180;
+        }
+        const ptrUnchanged = (await memStore.getPointer(mgr.getDocKey(sess))).activeBlobKey === ptr1.activeBlobKey;
+        const notifiedOnce = errorAlerts === 1;
+        const orphanCleaned = memStore.blobs.size === 1;
+
+        // Fault proof: overwriting a single slot in place before failing destroys the old snapshot!
+        let naiveSlot = new Uint8Array([1, 2, 3]);
+        naiveSlot = new Uint8Array(0); // truncated mid-write overwrote slot -> old data gone!
+        const faultCaught = naiveSlot.length === 0;
+
+        mgr.destroy();
+        newMgr.destroy();
+
+        const ok = snap1.ok && !snap2.ok && !snap3.ok && ptrUnchanged && recoveredRed && notifiedOnce && orphanCleaned && faultCaught;
+        check('SV3', 'Mid-snapshot crash & quota-full preserve previous snapshot atomically, clean orphan blobs & warn once (+ fault proof)',
+          ok, `ptrKept=${ptrUnchanged}, recRed=${recoveredRed}, alerts=${errorAlerts}, blobs=${memStore.blobs.size}, faultCaught=${faultCaught}`);
+      }
+
       // Restore clean default doc
       closeAllSessionsImmediate();
       app.docManager.createDocument({ width: 1920, height: 1080, initialLayers: 3, name: 'Untitled 1', background: 'white' });

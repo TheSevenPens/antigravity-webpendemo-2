@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Stage 4B Checks Report — Saving, Opening &amp; Autosave</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f7f9; color: #1c2430; line-height: 1.5; }
+    main { max-width: 980px; margin: 0 auto; padding: 28px 20px 48px; }
+    h1 { margin: 0 0 6px; }
+    .meta { color: #556170; margin: 0 0 20px; }
+    section { background: #fff; border: 1px solid #d8dee6; border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.91rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e9f0; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 600; }
+    .pass { color: #146c36; font-weight: 700; }
+    .pend { color: #8a5600; font-weight: 700; }
+    code { background: #eff3f8; padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Stage 4B Checks Report — Saving, Opening &amp; Autosave</h1>
+    <p class="meta">Guide commit <code>984b0ccc6ebeec5055b6881137e1f2241a5a3b40</code> · Brief <a href="https://github.com/TheSevenPens/devnotes/issues/99">TheSevenPens/devnotes#99</a> · <a href="../index.html">Back to Launcher</a> · <a href="index.html">Open Stage 4B App</a> · <a href="format-test.html">Open OR1–OR8 Test Page</a></p>
+
+    <section>
+      <h2>Summary (Script-Made vs Trusted CDP vs External Apps vs Real Pen)</h2>
+      <table>
+        <thead><tr><th>Check Suite</th><th>Source</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>E1–E4</code> Startup (<code>file://</code>, DevServer live-reload, GitHub Pages subpath)</td><td>Headless Chromium CDP</td><td class="pass">PASS (0 errors)</td></tr>
+          <tr><td><code>OR1–OR8</code> OpenRaster format &amp; fault proofs (<code>stage-4b/format-test.html</code>)</td><td>Script-made in-page self-test</td><td class="pass">8/8 PASS</td></tr>
+          <tr><td><code>SV1–SV4</code>, <code>FALLBACK-DL</code>, <code>WF-4B-SAVE</code>, <code>PERF-4B-SAVE</code> (<code>stage-4b/index.html?selftest</code>)</td><td>Script-made in-page + real Web Worker + real OPFS across 6 scales</td><td class="pass">7/7 PASS × 6 scales</td></tr>
+          <tr><td><code>cdp-stage4b</code> Kill-Chrome-process mid-snapshot crash recovery (real IndexedDB + Web Locks)</td><td>Trusted CDP pen input + real process kill &amp; restart across <code>1×, 2×, 3×</code></td><td class="pass">3/3 PASS</td></tr>
+          <tr><td>Earlier stage regressions (<code>stage-1</code>..<code>stage-4a</code>)</td><td>Script-made in-page self-tests</td><td class="pass">ALL PASS</td></tr>
+          <tr><td>External OpenRaster app check (Krita / GIMP / MyPaint)</td><td>Local machine check</td><td class="pend">NONE INSTALLED (reported)</td></tr>
+          <tr><td>Real pen + tablet manual verification (real file save, browser restart, killed tab)</td><td>Real hardware</td><td class="pend">PENDING (human test)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>File Format Checks (<code>OR1–OR8</code>)</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Check</th><th>Status</th><th>Evidence</th></tr></thead>
+        <tbody>
+          <tr><td><code>OR1</code></td><td>Valid OpenRaster container (<code>mimetype</code> first/stored at byte 30/38, required files, <code>data/</code> refs, ≤256 thumbnail)</td><td class="pass">PASS</td><td>Exact byte offsets 30/38 verified; 24/24 data entries referenced; 1200×600 → 256×128 thumbnail; fault proof caught compressed <code>mimetype</code>.</td></tr>
+          <tr><td><code>OR2</code></td><td>Lossless round-trip of every Stage 2 &amp; 3 feature &amp; all 32,896 alpha pairs</td><td class="pass">PASS</td><td>32,896/32,896 premul↔straight pairs exact (0 errors); all 17 blend modes, isolated/pass-through groups, clipping to layer &amp; group, enabled/disabled masks, Invert/HSL/Levels, locks, alpha lock, empty/corner layers, coloured &amp; transparent paper → 0/255 diff.</td></tr>
+          <tr><td><code>OR3</code></td><td>Other apps' view (<code>pw:*</code> stripped) &amp; exact <code>mergedimage.png</code></td><td class="pass">PASS</td><td><code>mergedimage.png</code> diff = 0/255; plain OpenRaster read diff = 0/255 (≤1/255); fault proof confirmed unclipped bleed without fallback.</td></tr>
+          <tr><td><code>OR4</code></td><td>External OpenRaster files (top-first, negative offsets, pass-through, unknown blend, grey PNG, URI namespace)</td><td class="pass">PASS</td><td>DEFLATE <code>stack.xml</code>, 175 cut-off pixels reported, <code>svg:dst-atop</code> warned &amp; shown as Normal, 8-bit grey PNG decoded, custom prefix resolved by URI.</td></tr>
+          <tr><td><code>OR5</code></td><td>Unknown newer-version <code>pw:type="vector"</code> layer &amp; unknown <code>pw:*</code> attrs</td><td class="pass">PASS</td><td>Opened locked with warnings; after rename &amp; painting on another layer, <code>data/vector-5.json</code> &amp; unknown attributes preserved byte-for-byte.</td></tr>
+          <tr><td><code>OR6</code></td><td>Fallback edited externally detected via <code>pw:src-crc</code></td><td class="pass">PASS</td><td>Updated green pixels win as plain layer with warning; stale mask/clipping discarded.</td></tr>
+          <tr><td><code>OR7</code></td><td>Byte-for-byte deterministic saves</td><td class="pass">PASS</td><td>11,021 bytes identical across time, fresh session IDs, and <code>encodeCache</code> reuse.</td></tr>
+          <tr><td><code>OR8</code></td><td>Damaged files refused cleanly (never half-opened)</td><td class="pass">PASS</td><td>Truncated archive, 1-bit flip (CRC), missing referenced layer PNG, malformed XML, and wrong mimetype all refused.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Saving, Worker &amp; Autosave Checks (<code>SV1–SV4</code> &amp; Combined)</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Check</th><th>Status</th><th>Evidence</th></tr></thead>
+        <tbody>
+          <tr><td><code>SV1</code></td><td>Only changed layers encoded in Web Worker</td><td class="pass">PASS</td><td>Real Worker (<code>worker=true</code>): 10-layer doc → 10 on 1st save → 1 layer / 0 fallbacks after 1 stroke → 1 layer / 1 fallback after editing clipping base.</td></tr>
+          <tr><td><code>SV2</code></td><td>Autosave scheduling (3s pause, never mid-stroke, 60s under constant edits)</td><td class="pass">PASS</td><td>Deterministic fake clock proved mid-stroke deferral, immediate snapshot on idle, 60s forced snapshot under continuous edits, never marks saved, clears on save/close.</td></tr>
+          <tr><td><code>SV3</code></td><td>Atomic write (new key → pointer → delete old) + quota-full + real Chrome process kill</td><td class="pass">PASS</td><td>In-page fault injection (crash before pointer + QuotaExceededError, notified once) AND real CDP Chrome process-tree kill mid-snapshot (2 blobs in IndexedDB) recovered previous snapshot cleanly at <code>1×, 2×, 3×</code>.</td></tr>
+          <tr><td><code>SV4</code></td><td>Save while painting, failed save, Close → Save</td><td class="pass">PASS</td><td>In-flight stroke excluded from saved file &amp; keeps doc unsaved; undo restores clean; simulated disk-full calls <code>abort()</code> &amp; keeps doc open on Close→Save; working Close→Save closes cleanly.</td></tr>
+          <tr><td><code>FALLBACK-DL</code></td><td>Download fallback without <code>showSaveFilePicker</code></td><td class="pass">PASS</td><td>Hides <code>Open recent</code> and produces byte-for-byte identical <code>.ora</code> (2,403 B).</td></tr>
+          <tr><td><code>WF-4B-SAVE</code></td><td>Full shading workflow + real OPFS handle round-trip + <code>DC4</code> dedup</td><td class="pass">PASS</td><td>Real OPFS handle saved &amp; reopened pixel-for-pixel exact (0/255); re-opening same handle brings tab forward.</td></tr>
+          <tr><td><code>PERF-4B-SAVE</code></td><td>4000×3000 10-layer Worker save non-blocking &amp; fast 1-stroke re-save</td><td class="pass">PASS</td><td>1×/2×/3×: first save 1.22–1.54 s, 1-stroke re-save 0.51–0.54 s (2.3–3.0× faster); live painting during save ran 46–52 frames at <strong>0.30–0.40 ms median</strong> (max 1.80–2.10 ms).</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

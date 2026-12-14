@@ -12,6 +12,7 @@ public sealed class CdpSession : IAsyncDisposable
 {
     private readonly Process _chrome;
     private readonly string _userDataDir;
+    private readonly bool _keepUserDataDir;
     private readonly ClientWebSocket _ws = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly CancellationTokenSource _cts = new();
@@ -24,19 +25,20 @@ public sealed class CdpSession : IAsyncDisposable
     public List<string> NetworkFailures { get; } = new();
     public string ChromeVersion { get; private set; } = "";
 
-    private CdpSession(Process chrome, string userDataDir)
+    private CdpSession(Process chrome, string userDataDir, bool keepUserDataDir)
     {
         _chrome = chrome;
         _userDataDir = userDataDir;
+        _keepUserDataDir = keepUserDataDir;
     }
 
-    public static async Task<CdpSession> LaunchAsync(double scale = 1.0, bool visible = false, int width = 1280, int height = 800)
+    public static async Task<CdpSession> LaunchAsync(double scale = 1.0, bool visible = false, int width = 1280, int height = 800, string? existingUserDataDir = null, bool keepUserDataDir = false)
     {
         const string chromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
         if (!File.Exists(chromePath))
             throw new FileNotFoundException("Chrome not found", chromePath);
 
-        var userDataDir = Path.Combine(Path.GetTempPath(), "penharness-chrome-" + Guid.NewGuid().ToString("N")[..10]);
+        var userDataDir = existingUserDataDir ?? Path.Combine(Path.GetTempPath(), "penharness-chrome-" + Guid.NewGuid().ToString("N")[..10]);
         Directory.CreateDirectory(userDataDir);
 
         var args = new List<string>
@@ -71,7 +73,7 @@ public sealed class CdpSession : IAsyncDisposable
         };
 
         var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Chrome");
-        var session = new CdpSession(proc, userDataDir);
+        var session = new CdpSession(proc, userDataDir, keepUserDataDir);
 
         int debugPort = 0;
         var wsReady = new TaskCompletionSource<int>();
@@ -343,15 +345,18 @@ public sealed class CdpSession : IAsyncDisposable
         }
         catch { }
         _chrome.Dispose();
-        for (int i = 0; i < 5; i++)
+        if (!_keepUserDataDir)
         {
-            try
+            for (int i = 0; i < 5; i++)
             {
-                if (Directory.Exists(_userDataDir))
-                    Directory.Delete(_userDataDir, true);
-                break;
+                try
+                {
+                    if (Directory.Exists(_userDataDir))
+                        Directory.Delete(_userDataDir, true);
+                    break;
+                }
+                catch { await Task.Delay(150); }
             }
-            catch { await Task.Delay(150); }
         }
         _cts.Dispose();
     }

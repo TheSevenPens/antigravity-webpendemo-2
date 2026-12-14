@@ -603,18 +603,25 @@
     const lay = history.addLayerAboveActive('Pasted');
     const w = doc.width, h = doc.height;
     const dst = lay.pixels, src = clip.pixels;
+    let ox = clip.x;
+    let oy = clip.y;
+    // If pasting into a smaller/different document where original coords fall completely outside, center it!
+    if (ox >= w || oy >= h || ox + clip.w <= 0 || oy + clip.h <= 0) {
+      ox = Math.round((w - clip.w) * 0.5);
+      oy = Math.round((h - clip.h) * 0.5);
+    }
     for (let y = 0; y < clip.h; y++) {
-      const dy = clip.y + y;
+      const dy = oy + y;
       if (dy < 0 || dy >= h) continue;
       for (let x = 0; x < clip.w; x++) {
-        const dx = clip.x + x;
+        const dx = ox + x;
         if (dx < 0 || dx >= w) continue;
         const so = (y * clip.w + x) * 4, doff = (dy * w + dx) * 4;
         dst[doff] = src[so]; dst[doff + 1] = src[so + 1]; dst[doff + 2] = src[so + 2]; dst[doff + 3] = src[so + 3];
       }
     }
     doc.invalidateCache();
-    doc.markDirty({ x: clip.x, y: clip.y, w: clip.w, h: clip.h });
+    doc.markDirty({ x: Math.max(0, ox), y: Math.max(0, oy), w: clip.w, h: clip.h });
     return lay;
   }
 

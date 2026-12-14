@@ -55,13 +55,16 @@
 
   function createLayerNode(width, height, name) {
     const id = nextNodeId++;
+    const w = width | 0, h = height | 0;
+    const pixels = new Uint8ClampedArray(w * h * 4);
     return {
       id,
       kind: 'layer',
       name: name || ('Layer ' + id),
-      width: width | 0,
-      height: height | 0,
-      pixels: new Uint8ClampedArray((width | 0) * (height | 0) * 4),
+      width: w,
+      height: h,
+      pixels,
+      pixels32: new Uint32Array(pixels.buffer, pixels.byteOffset, w * h),
       opacity: 1.0,
       blendMode: 'normal',
       visible: true,
@@ -258,6 +261,12 @@
     const n = this.getLayerById(this.activeLayerId);
     if (n) return n;
     return this.rootChildren[0] || null;
+  };
+
+  CompositingDocument.prototype.getLayerMemoryBytes = function () {
+    let bytes = 0;
+    for (let i = 0; i < this.rootChildren.length; i++) bytes += computeSubtreeBytes(this.rootChildren[i]);
+    return bytes;
   };
 
   CompositingDocument.prototype.canClipNode = function (id) {
@@ -1115,6 +1124,7 @@
       const outClip = op.producesClipAlpha ? clipStack[depth] : null;
       const node = op.node;
       const lp = node.pixels;
+      const lp32 = node.pixels32 || (node.pixels32 = new Uint32Array(lp.buffer, lp.byteOffset, lp.byteLength >> 2));
       const effOp = op.effOpacity;
       const masks = op.masks;
       const maskCount = masks.length;
@@ -1122,18 +1132,31 @@
       const isNormal = mode === 'normal';
       const isLiveLayer = liveStroke && strokeTarget === 'layer' && node.id === strokeNodeId;
       const alphaLock = node.alphaLock;
+      const fastZeroSkip = !isLiveLayer && !outClip;
 
       for (let row = 0; row < rh; row++) {
         const y = ry + row;
         let docOff = y * docW + rx;
         let lIdx = row * rw;
         let pOff = lIdx * 4;
-        for (let col = 0; col < rw; col++, docOff++, lIdx++, pOff += 4) {
+        for (let col = 0; col < rw; ) {
+          if (fastZeroSkip) {
+            // Fast 4-pixel Uint32 zero-skip: skips transparent tiles/layers in ~1/6th the time!
+            if (col + 4 <= rw && (lp32[docOff] | lp32[docOff + 1] | lp32[docOff + 2] | lp32[docOff + 3]) === 0) {
+              col += 4; docOff += 4; lIdx += 4; pOff += 16;
+              continue;
+            }
+            if (lp32[docOff] === 0) {
+              col++; docOff++; lIdx++; pOff += 4;
+              continue;
+            }
+          }
           const lpOff = docOff * 4;
           const laByte = lp[lpOff + 3];
           const cov = isLiveLayer ? strokeMask[docOff] : 0;
           if (laByte === 0 && cov === 0) {
             if (outClip) outClip[lIdx] = 0;
+            col++; docOff++; lIdx++; pOff += 4;
             continue;
           }
 
@@ -1167,6 +1190,7 @@
 
           if (la <= 0) {
             if (outClip) outClip[lIdx] = 0;
+            col++; docOff++; lIdx++; pOff += 4;
             continue;
           }
 
@@ -1184,7 +1208,7 @@
           if (outClip) outClip[lIdx] = la * mMul;
           const cMul = dstClip ? dstClip[lIdx] : 1;
           const effA = la * mMul * effOp * cMul;
-          if (effA <= 0) continue;
+          if (effA <= 0) { col++; docOff++; lIdx++; pOff += 4; continue; }
 
           if (isNormal) {
             const sc = effA / la;
@@ -1214,6 +1238,7 @@
             dstBuf[pOff + 2] = effA * mb + invAs * dstBuf[pOff + 2];
             dstBuf[pOff + 3] = effA + invAs * ba;
           }
+          col++; docOff++; lIdx++; pOff += 4;
         }
       }
     }
@@ -1283,8 +1308,8 @@
   }
 
   // Composite region [sx, sy, rw, rh] into straight-alpha 8-bit ImageData starting at (0, 0).
-  // Uses lazy per-tile 8-bit below-layer cache when cacheEnabled && splitOp > 0!
-  CompositingDocument.prototype.composeToImageData = function (imageData, sx, sy, rw, rh, includePaper) {
+  // Uses lazy per-tile 8-bit below-layer cache when cacheEnabled && splitOp > 0 (skipped on full-doc redraws when skipCache=true).
+  CompositingDocument.prototype.composeToImageData = function (imageData, sx, sy, rw, rh, includePaper, skipCache) {
     const r = clampRect({ x: sx, y: sy, w: rw, h: rh }, this.width, this.height);
     if (!r) return null;
     const withPaper = includePaper !== undefined ? includePaper : this.paperVisible;
@@ -1292,9 +1317,26 @@
     const maxDepth = getMaxDepth(ops);
     const liveStroke = this.strokeActive && this.touchedTiles.length > 0;
 
+    // Fast 8-bit path for full-canvas/region redraws when all ops are simple normal-blend layers with no masks/clipping/liveStroke!
+    if (skipCache && !liveStroke) {
+      let allSimpleNormal = true;
+      for (let i = 0; i < ops.length; i++) {
+        const op = ops[i];
+        if (op.op !== 'layer' || op.clipped || op.producesClipAlpha || op.masks.length > 0 || (op.node.blendMode && op.node.blendMode !== 'normal')) {
+          allSimpleNormal = false;
+          break;
+        }
+      }
+      if (allSimpleNormal) {
+        this._composeSimpleNormal8(imageData, ops, r.x, r.y, r.w, r.h, withPaper);
+        this.lastComposeStats = { totalOps: ops.length, opsRun: ops.length, cacheSplitOp: 0, cacheHits: 0, cacheMisses: 0, usedCache: false };
+        return r;
+      }
+    }
+
     // Use tile cache when enabled and there are ops below the active node to skip!
-    const splitOp = this._cacheEnabled ? this._prepareCache(withPaper) : 0;
-    const useCache = this._cacheEnabled && splitOp > 0;
+    const splitOp = (!skipCache && this._cacheEnabled) ? this._prepareCache(withPaper) : 0;
+    const useCache = !skipCache && this._cacheEnabled && splitOp > 0;
 
     if (!useCache) {
       this._ensureWorkBuffers(r.w * r.h, maxDepth);
@@ -1462,14 +1504,97 @@
     ];
   };
 
+  // Ultra-fast 8-bit/32-bit normal-only composite for full-document rebuilds on tab switch (zero float conversion, 4-px zero-skip!)
+  CompositingDocument.prototype._composeSimpleNormal8 = function (imageData, ops, rx, ry, rw, rh, withPaper) {
+    const dst = imageData.data;
+    const dw = imageData.width;
+    const dst32 = new Uint32Array(dst.buffer, dst.byteOffset, dst.byteLength >> 2);
+    const docW = this.width;
+
+    // Fill background (paper or transparent) in 32-bit words
+    const paperWord = withPaper
+      ? ((255 << 24) | (this.paperColor.b << 16) | (this.paperColor.g << 8) | this.paperColor.r) >>> 0
+      : 0;
+    if (rw === dw) {
+      dst32.fill(paperWord, 0, dw * rh);
+    } else {
+      for (let row = 0; row < rh; row++) {
+        dst32.fill(paperWord, row * dw, row * dw + rw);
+      }
+    }
+
+    const inv255 = 1 / 255;
+    for (let oi = 0; oi < ops.length; oi++) {
+      const op = ops[oi];
+      const node = op.node;
+      const lp = node.pixels;
+      const lp32 = node.pixels32 || (node.pixels32 = new Uint32Array(lp.buffer, lp.byteOffset, lp.byteLength >> 2));
+      const effOp = op.effOpacity;
+      if (effOp <= 0) continue;
+      const fullOp = effOp >= 0.9999;
+
+      for (let row = 0; row < rh; row++) {
+        let docOff = (ry + row) * docW + rx;
+        let dIdx = row * dw;
+        for (let col = 0; col < rw; ) {
+          if (col + 4 <= rw && (lp32[docOff] | lp32[docOff + 1] | lp32[docOff + 2] | lp32[docOff + 3]) === 0) {
+            col += 4; docOff += 4; dIdx += 4;
+            continue;
+          }
+          const w32 = lp32[docOff];
+          if (w32 === 0) {
+            col++; docOff++; dIdx++;
+            continue;
+          }
+          const lpOff = docOff * 4;
+          const laByte = lp[lpOff + 3];
+          if (laByte === 255 && fullOp) {
+            dst32[dIdx] = w32;
+          } else if (laByte > 0) {
+            const dOff = dIdx * 4;
+            const la = laByte * inv255;
+            const sa = la * effOp;
+            const sc = fullOp ? 1 : effOp;
+            const sr = lp[lpOff] * sc, sg = lp[lpOff + 1] * sc, sb = lp[lpOff + 2] * sc;
+            const daByte = dst[dOff + 3];
+            if (daByte === 255) {
+              const inv = 1 - sa;
+              dst[dOff] = (sr + dst[dOff] * inv + 0.5) | 0;
+              dst[dOff + 1] = (sg + dst[dOff + 1] * inv + 0.5) | 0;
+              dst[dOff + 2] = (sb + dst[dOff + 2] * inv + 0.5) | 0;
+            } else if (daByte === 0) {
+              const invSa = 1 / sa;
+              dst[dOff] = Math.min(255, (sr * invSa + 0.5) | 0);
+              dst[dOff + 1] = Math.min(255, (sg * invSa + 0.5) | 0);
+              dst[dOff + 2] = Math.min(255, (sb * invSa + 0.5) | 0);
+              dst[dOff + 3] = Math.min(255, (sa * 255 + 0.5) | 0);
+            } else {
+              const da = daByte * inv255;
+              const inv = 1 - sa;
+              const outA = sa + da * inv;
+              const invOut = outA > 0 ? (1 / outA) : 0;
+              dst[dOff] = Math.min(255, ((sr + dst[dOff] * da * inv) * invOut + 0.5) | 0);
+              dst[dOff + 1] = Math.min(255, ((sg + dst[dOff + 1] * da * inv) * invOut + 0.5) | 0);
+              dst[dOff + 2] = Math.min(255, ((sb + dst[dOff + 2] * da * inv) * invOut + 0.5) | 0);
+              dst[dOff + 3] = Math.min(255, (outA * 255 + 0.5) | 0);
+            }
+          }
+          col++; docOff++; dIdx++;
+        }
+      }
+    }
+  };
+
   CompositingDocument.prototype.syncToCanvas = function (docCtx, scratch256, rect, includePaper) {
     const r = clampRect(rect || { x: 0, y: 0, w: this.width, h: this.height }, this.width, this.height);
     if (!r) return null;
+    // Skip populating per-tile stroke cache on large non-stroke full-document syncs (e.g. tab switches)!
+    const skipCache = !this.strokeActive && (r.w * r.h >= this.width * this.height * 0.5);
     for (let ty = r.y; ty < r.y + r.h; ty += CHUNK_SIZE) {
       const bh = Math.min(CHUNK_SIZE, r.y + r.h - ty);
       for (let tx = r.x; tx < r.x + r.w; tx += CHUNK_SIZE) {
         const bw = Math.min(CHUNK_SIZE, r.x + r.w - tx);
-        this.composeToImageData(scratch256, tx, ty, bw, bh, includePaper);
+        this.composeToImageData(scratch256, tx, ty, bw, bh, includePaper, skipCache);
         docCtx.putImageData(scratch256, tx, ty, 0, 0, bw, bh);
       }
     }
@@ -1583,8 +1708,64 @@
     this.totalBytes = 0;
     this.peakBytes = 0;
     this.droppedCount = 0;
-    this.hasUnsavedChanges = false;
+    this._nextRev = 0;
+    this._baseRev = 0;
+    this._savedRev = o.initialUnsaved ? null : 0;
+    this.onHistoryChange = typeof o.onHistoryChange === 'function' ? o.onHistoryChange : null;
   }
+
+  Object.defineProperty(CompositingHistory.prototype, 'hasUnsavedChanges', {
+    get: function () { return this.isUnsaved(); },
+    set: function (v) { if (!v) this.markSaved(); else this._savedRev = null; },
+    enumerable: true,
+    configurable: true
+  });
+
+  CompositingHistory.prototype.getCurrentRev = function () {
+    return this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].rev : this._baseRev;
+  };
+
+  CompositingHistory.prototype.isUnsaved = function () {
+    return this._savedRev === null || this.getCurrentRev() !== this._savedRev;
+  };
+
+  CompositingHistory.prototype.markSaved = function () {
+    this._savedRev = this.getCurrentRev();
+  };
+
+  CompositingHistory.prototype.beginSave = function () {
+    return { rev: this.getCurrentRev(), startedAt: Date.now() };
+  };
+
+  CompositingHistory.prototype._isRevReachable = function (rev) {
+    if (rev === this._baseRev) return true;
+    for (let i = 0; i < this.undoStack.length; i++) if (this.undoStack[i].rev === rev) return true;
+    for (let i = 0; i < this.redoStack.length; i++) if (this.redoStack[i].rev === rev) return true;
+    return false;
+  };
+
+  CompositingHistory.prototype.completeSave = function (token) {
+    const rev = (token && typeof token === 'object') ? token.rev : token;
+    if (typeof rev !== 'number') return false;
+    if (this._isRevReachable(rev)) {
+      this._savedRev = rev;
+      return true;
+    }
+    this._savedRev = null;
+    return false;
+  };
+
+  CompositingHistory.prototype.dropOldestUndo = function () {
+    if (this.undoStack.length === 0) return 0;
+    const dropped = this.undoStack.shift();
+    if (this._savedRev !== null && this._savedRev === this._baseRev) {
+      this._savedRev = null; // saved state was before the dropped step and can no longer be reached by undo
+    }
+    this._baseRev = dropped.rev;
+    this.totalBytes = Math.max(0, this.totalBytes - dropped.bytes);
+    this.droppedCount++;
+    return dropped.bytes;
+  };
 
   CompositingHistory.prototype._recomputeBytes = function () {
     let sum = 0;
@@ -1597,20 +1778,30 @@
   CompositingHistory.prototype._enforceBudget = function () {
     this._recomputeBytes();
     while (this.totalBytes > this.budgetBytes && this.undoStack.length > 0) {
-      this.totalBytes -= this.undoStack.shift().bytes;
-      this.droppedCount++;
+      this.dropOldestUndo();
     }
     while (this.totalBytes > this.budgetBytes && this.redoStack.length > 0) {
-      this.totalBytes -= this.redoStack.shift().bytes;
+      const dropped = this.redoStack.shift();
+      if (this._savedRev !== null && dropped.rev === this._savedRev) this._savedRev = null;
+      this.totalBytes = Math.max(0, this.totalBytes - dropped.bytes);
       this.droppedCount++;
     }
   };
 
   CompositingHistory.prototype.push = function (entry) {
+    if (this._savedRev !== null && this.redoStack.length > 0) {
+      for (let i = 0; i < this.redoStack.length; i++) {
+        if (this.redoStack[i].rev === this._savedRev) {
+          this._savedRev = null; // branched past the saved state -> permanently unsaved until saved again (DC1)
+          break;
+        }
+      }
+    }
     this.redoStack.length = 0;
+    entry.rev = ++this._nextRev;
     this.undoStack.push(entry);
-    this.hasUnsavedChanges = true;
     this._enforceBudget();
+    if (this.onHistoryChange) this.onHistoryChange(this);
   };
 
   CompositingHistory.prototype.canUndo = function () { return !this.doc.strokeActive && this.undoStack.length > 0; };

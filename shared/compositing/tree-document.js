@@ -73,8 +73,21 @@
       alphaLock: false,
       clipped: false,
       mask: null,
-      parentId: null
+      parentId: null,
+      isVector: false,
+      strokes: null,
+      reference: false,
+      newerEngineLocked: false
     };
+  }
+
+  function createVectorLayerNode(width, height, name) {
+    const node = createLayerNode(width, height, name || ('Vector ' + nextNodeId));
+    node.isVector = true;
+    node.strokes = [];
+    node.reference = false;
+    node.newerEngineLocked = false;
+    return node;
   }
 
   function createGroupNode(name, isolated) {
@@ -93,8 +106,21 @@
       alphaLock: false,
       clipped: false,
       mask: null,
-      parentId: null
+      parentId: null,
+      isVector: false,
+      strokes: null,
+      reference: false,
+      newerEngineLocked: false
     };
+  }
+
+  function createVectorLayerNode(width, height, name) {
+    const node = createLayerNode(width, height, name || ('Vector ' + nextNodeId));
+    node.isVector = true;
+    node.strokes = [];
+    node.reference = false;
+    node.newerEngineLocked = false;
+    return node;
   }
 
   function createAdjustmentNode(adjustType, params, name) {
@@ -117,15 +143,41 @@
       alphaLock: false,
       clipped: false,
       mask: null,
-      parentId: null
+      parentId: null,
+      isVector: false,
+      strokes: null,
+      reference: false,
+      newerEngineLocked: false
     };
+  }
+
+  function createVectorLayerNode(width, height, name) {
+    const node = createLayerNode(width, height, name || ('Vector ' + nextNodeId));
+    node.isVector = true;
+    node.strokes = [];
+    node.reference = false;
+    node.newerEngineLocked = false;
+    return node;
   }
 
   function cloneNodeSubtree(node, suffix) {
     let copy;
     if (node.kind === 'layer') {
-      copy = createLayerNode(node.width, node.height, node.name + (suffix || ''));
-      copy.pixels.set(node.pixels);
+      if (node.isVector) {
+        copy = createVectorLayerNode(node.width, node.height, node.name + (suffix || ''));
+        copy.pixels.set(node.pixels);
+        copy.reference = Boolean(node.reference);
+        copy.newerEngineLocked = Boolean(node.newerEngineLocked);
+        if (ns.vectorBezier && Array.isArray(node.strokes)) {
+          copy.strokes = node.strokes.map(s => ns.vectorBezier.cloneVectorStroke(s, false));
+        } else {
+          copy.strokes = (node.strokes || []).slice();
+        }
+      } else {
+        copy = createLayerNode(node.width, node.height, node.name + (suffix || ''));
+        copy.pixels.set(node.pixels);
+        copy.reference = Boolean(node.reference);
+      }
     } else if (node.kind === 'group') {
       copy = createGroupNode(node.name + (suffix || ''), node.isolated);
       copy.collapsed = node.collapsed;
@@ -1801,7 +1853,7 @@
     }
     this.redoStack.length = 0;
     entry.rev = ++this._nextRev;
-    if (entry.kind === 'layerTiles' || entry.kind === 'applyMask') {
+    if (entry.kind === 'layerTiles' || entry.kind === 'applyMask' || entry.kind === 'vectorStrokes' || entry.kind === 'rasterizeVector') {
       const nd = this.doc.getLayerById(entry.nodeId);
       if (nd) nd.pixelRev = (nd.pixelRev || 0) + 1;
     } else if (entry.kind === 'maskTiles') {
@@ -1828,6 +1880,7 @@
     }
     if (node.kind === 'group') return { ok: false, reason: `Cannot paint directly on group "${node.name}" (select a layer or add a mask)`, layerId: node.id };
     if (node.kind === 'adjustment') return { ok: false, reason: `Adjustment "${node.name}" has no pixels (add a mask to paint on it)`, layerId: node.id };
+    if (node.isVector && node.newerEngineLocked) return { ok: false, reason: `Vector layer "${node.name}" uses a newer stroke engine and is locked`, layerId: node.id };
     if (action === 'clear' && node.alphaLock) return { ok: false, reason: `Layer "${node.name}" is alpha-locked`, layerId: node.id };
     return { ok: true, layerId: node.id };
   };
@@ -1910,6 +1963,117 @@
 
   CompositingHistory.prototype.addLayerAboveActive = function (name) {
     return this.addNodeAboveActive(createLayerNode(this.doc.width, this.doc.height, name));
+  };
+
+  CompositingHistory.prototype.addVectorLayerAboveActive = function (name) {
+    return this.addNodeAboveActive(createVectorLayerNode(this.doc.width, this.doc.height, name));
+  };
+
+  function computeVectorDiffDirtyRect(prevStrokes, nextStrokes, docW, docH) {
+    const VR = ns.vectorRenderer;
+    const VB = ns.vectorBezier;
+    if (!VR || !VB) return { x: 0, y: 0, w: docW, h: docH };
+    const prevSet = new Set(prevStrokes || []);
+    const nextSet = new Set(nextStrokes || []);
+    let bbox = null;
+    for (let i = 0; i < (prevStrokes || []).length; i++) {
+      const s = prevStrokes[i];
+      if (!nextSet.has(s)) {
+        if (!s._bbox) VB.computeStrokeBboxes(s);
+        bbox = VR.unionBboxes(bbox, s._bbox);
+      }
+    }
+    for (let i = 0; i < (nextStrokes || []).length; i++) {
+      const s = nextStrokes[i];
+      if (!prevSet.has(s)) {
+        if (!s._bbox) VB.computeStrokeBboxes(s);
+        bbox = VR.unionBboxes(bbox, s._bbox);
+      }
+    }
+    const r = VR.bboxToRect(bbox);
+    return r ? clampRect(r, docW, docH) : null;
+  }
+
+  CompositingHistory.prototype.addVectorStroke = function (nodeId, stroke) {
+    const doc = this.doc;
+    const node = doc.getLayerById(nodeId || doc.activeLayerId);
+    if (!node || !node.isVector || node.newerEngineLocked || !stroke) return { ok: false, reason: 'Invalid vector layer' };
+    const prevStrokes = (node.strokes || []).slice();
+    const nextStrokes = prevStrokes.concat([stroke]);
+    if (ns.vectorBezier && !stroke._bbox) ns.vectorBezier.computeStrokeBboxes(stroke);
+    const dirtyRect = (ns.vectorRenderer && stroke._bbox)
+      ? clampRect(ns.vectorRenderer.bboxToRect(stroke._bbox), doc.width, doc.height)
+      : { x: 0, y: 0, w: doc.width, h: doc.height };
+    node.strokes = nextStrokes;
+    if (ns.vectorRenderer && dirtyRect) {
+      ns.vectorRenderer.rerenderVectorLayerRegion(node, dirtyRect, doc);
+    }
+    this.push({
+      kind: 'vectorStrokes',
+      nodeId: node.id,
+      prevStrokes,
+      nextStrokes,
+      dirtyRect,
+      bytes: Math.max(256, (stroke.anchors ? stroke.anchors.length : 2) * 96),
+      prevActiveId: doc.activeLayerId,
+      nextActiveId: doc.activeLayerId,
+      prevTarget: doc.paintTarget,
+      nextTarget: doc.paintTarget
+    });
+    return { ok: true, stroke, dirtyRect };
+  };
+
+  CompositingHistory.prototype.replaceVectorStrokes = function (nodeId, newStrokes, explicitDirtyRect) {
+    const doc = this.doc;
+    const node = doc.getLayerById(nodeId || doc.activeLayerId);
+    if (!node || !node.isVector || node.newerEngineLocked) return { ok: false, reason: 'Invalid vector layer' };
+    const prevStrokes = (node.strokes || []).slice();
+    const nextStrokes = (newStrokes || []).slice();
+    const dirtyRect = explicitDirtyRect
+      ? clampRect(explicitDirtyRect, doc.width, doc.height)
+      : computeVectorDiffDirtyRect(prevStrokes, nextStrokes, doc.width, doc.height);
+    node.strokes = nextStrokes;
+    if (ns.vectorRenderer && dirtyRect) {
+      ns.vectorRenderer.rerenderVectorLayerRegion(node, dirtyRect, doc);
+    }
+    this.push({
+      kind: 'vectorStrokes',
+      nodeId: node.id,
+      prevStrokes,
+      nextStrokes,
+      dirtyRect,
+      bytes: Math.max(256, Math.abs(prevStrokes.length - nextStrokes.length + 2) * 256),
+      prevActiveId: doc.activeLayerId,
+      nextActiveId: doc.activeLayerId,
+      prevTarget: doc.paintTarget,
+      nextTarget: doc.paintTarget
+    });
+    return { ok: true, dirtyRect };
+  };
+
+  CompositingHistory.prototype.rasterizeVectorLayer = function (nodeId) {
+    const doc = this.doc;
+    const node = doc.getLayerById(nodeId || doc.activeLayerId);
+    if (!node || !node.isVector) return { ok: false, reason: 'Layer is not a vector layer' };
+    const prevStrokes = (node.strokes || []).slice();
+    const prevNewerLocked = Boolean(node.newerEngineLocked);
+    node.isVector = false;
+    node.strokes = null;
+    node.newerEngineLocked = false;
+    doc.invalidateStructure();
+    doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
+    this.push({
+      kind: 'rasterizeVector',
+      nodeId: node.id,
+      strokes: prevStrokes,
+      newerEngineLocked: prevNewerLocked,
+      bytes: Math.max(256, prevStrokes.length * 256),
+      prevActiveId: doc.activeLayerId,
+      nextActiveId: doc.activeLayerId,
+      prevTarget: doc.paintTarget,
+      nextTarget: doc.paintTarget
+    });
+    return { ok: true, layerId: node.id };
   };
 
   CompositingHistory.prototype.addAdjustmentAboveActive = function (adjustType, params, name) {
@@ -2232,6 +2396,11 @@
       });
       return { ok: true, changed: true, layerId: node.id };
     }
+    if (node.isVector && !sel) {
+      if (!node.strokes || node.strokes.length === 0) return { ok: true, changed: false, layerId: node.id };
+      this.replaceVectorStrokes(node.id, [], { x: 0, y: 0, w: doc.width, h: doc.height });
+      return { ok: true, changed: true, layerId: node.id };
+    }
     const nonEmpty = findNonEmptyLayerTiles(node, doc.tilesX, doc.tilesY);
     if (nonEmpty.length === 0) return { ok: true, changed: false, layerId: node.id };
     const cap = captureLayerTiles(node, nonEmpty, doc.tilesX);
@@ -2435,6 +2604,31 @@
         dirtyRect = { x: 0, y: 0, w: doc.width, h: doc.height };
         dirtyNodeIds.push(node.id);
       }
+    } else if (step.kind === 'vectorStrokes') {
+      const node = doc.getLayerById(step.nodeId);
+      if (node && node.isVector) {
+        node.strokes = (isUndo ? step.prevStrokes : step.nextStrokes).slice();
+        const r = step.dirtyRect || { x: 0, y: 0, w: doc.width, h: doc.height };
+        if (ns.vectorRenderer) ns.vectorRenderer.rerenderVectorLayerRegion(node, r, doc);
+        dirtyRect = r;
+        dirtyNodeIds.push(node.id);
+      }
+    } else if (step.kind === 'rasterizeVector') {
+      const node = doc.getLayerById(step.nodeId);
+      if (node && node.kind === 'layer') {
+        if (isUndo) {
+          node.isVector = true;
+          node.strokes = (step.strokes || []).slice();
+          node.newerEngineLocked = Boolean(step.newerEngineLocked);
+        } else {
+          node.isVector = false;
+          node.strokes = null;
+          node.newerEngineLocked = false;
+        }
+        doc.invalidateStructure();
+        dirtyRect = { x: 0, y: 0, w: doc.width, h: doc.height };
+        dirtyNodeIds.push(node.id);
+      }
     }
 
     doc.activeLayerId = isUndo ? step.prevActiveId : step.nextActiveId;
@@ -2466,6 +2660,7 @@
     TILE_SIZE,
     CHUNK_SIZE,
     createLayerNode,
+    createVectorLayerNode,
     createGroupNode,
     createAdjustmentNode,
     cloneNodeSubtree,

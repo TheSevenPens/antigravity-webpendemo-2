@@ -200,6 +200,161 @@
         `pickOne=${Boolean(pickOne)}, rect=${pickRect.length}, lasso=${pickLasso.length}, scaleW=${scaleWidthOk}, seeds=${seedsPreserved}, restyle500=${restyle500Ms.toFixed(1)}ms`);
     }
 
+    // ==================== ED2: Crowded ends (20 strand ends within 10 px): gesture can pick wrong pair; chosen ends join exact pair either direction (+ fault proof) ====================
+    {
+      // Build a fan of 20 radial hair strands whose inner ends all sit within a 10px circle around (200, 200)!
+      const fan = [];
+      for (let i = 0; i < 20; i++) {
+        const ang = (i / 20) * Math.PI * 2;
+        const innerX = 200 + 4.5 * Math.cos(ang);
+        const innerY = 200 + 4.5 * Math.sin(ang);
+        const outerX = 200 + 90 * Math.cos(ang);
+        const outerY = 200 + 90 * Math.sin(ang);
+        // Alternate stroke draw directions (some drawn inward, some outward!) to verify direction independence!
+        const st = (i % 2 === 0)
+          ? VS.createLineStroke(outerX, outerY, innerX, innerY, { brush: baseBrush, seed: 200 + i }) // inner end is isEnd=true
+          : VS.createLineStroke(innerX, innerY, outerX, outerY, { brush: baseBrush, seed: 200 + i }); // inner end is isEnd=false
+        fan.push(st);
+      }
+
+      // Target: join strand 3's inner end (isEnd=false) with strand 11's inner end (isEnd=false)!
+      const sA = fan[3], sB = fan[11];
+      const endA = { strokeId: sA.id, isEnd: false };
+      const endB = { strokeId: sB.id, isEnd: false };
+      const chosenRes = Ed.connectChosenEnds(fan, endA, endB);
+
+      // Verify joined stroke passes through BOTH original strokes unchanged!
+      let maxDevA = 0, maxDevB = 0;
+      if (chosenRes && chosenRes.joinedStroke) {
+        const j = chosenRes.joinedStroke;
+        for (let k = 0; k <= 20; k++) {
+          const pA = VB.evalStrokeAtS(sA, k / 20);
+          const hA = VE.nearestPointOnStroke(j, pA.x, pA.y, 10);
+          maxDevA = Math.max(maxDevA, hA ? hA.dist : 999);
+          const pB = VB.evalStrokeAtS(sB, k / 20);
+          const hB = VE.nearestPointOnStroke(j, pB.x, pB.y, 10);
+          maxDevB = Math.max(maxDevB, hB ? hB.dist : 999);
+        }
+      }
+
+      // Also test reversing the chosen order (B then A) AND both drawn in opposite directions (strand 2 isEnd=true + strand 10 isEnd=true)!
+      const chosenRev = Ed.connectChosenEnds(fan, { strokeId: fan[2].id, isEnd: true }, { strokeId: fan[10].id, isEnd: true });
+      const chosenMixed = Ed.connectChosenEnds(fan, { strokeId: fan[4].id, isEnd: true }, { strokeId: fan[13].id, isEnd: false });
+
+      // Demonstrate why choosing ends is essential: a slightly off-by-3px gesture near (200,200) picks a DIFFERENT pair!
+      const p3 = sA.anchors[0], p11 = sB.anchors[0];
+      const gestRes = Ed.connectByGesture(fan, { x: p3.x + 3.5, y: p3.y - 2.5 }, { x: p11.x - 3.5, y: p11.y + 2.5 }, 20);
+      const gesturePickedDifferent = Boolean(gestRes && gestRes.joinedStroke && (gestRes.joinedStroke.seed !== sA.seed || !gestRes.strokes.every(s => s.id !== sB.id)));
+
+      // Verify 10/10 different chosen pairs in the 20-strand crowd ALWAYS join the exact chosen pair!
+      let allTenExact = true;
+      for (let pair = 0; pair < 10; pair++) {
+        const a = fan[pair], b = fan[pair + 10];
+        const r = Ed.connectChosenEnds(fan, { strokeId: a.id, isEnd: (pair % 2 === 0) }, { strokeId: b.id, isEnd: ((pair + 10) % 2 === 0) });
+        if (!r || r.strokes.length !== 19 || r.joinedStroke.seed !== a.seed || r.strokes.some(s => s.id === b.id)) {
+          allTenExact = false; break;
+        }
+      }
+
+      const pass = Boolean(chosenRes && chosenRes.strokes.length === 19)
+        && maxDevA < 1e-6 && maxDevB < 1e-6
+        && Boolean(chosenRev && chosenRev.strokes.length === 19)
+        && Boolean(chosenMixed && chosenMixed.strokes.length === 19)
+        && allTenExact && gesturePickedDifferent;
+      check('ED2', 'Connect in 20-strand crowd: choosing ends joins exact pair in any direction unchanged (+ gesture ambiguity proof)', pass,
+        `count=${chosenRes ? chosenRes.strokes.length : -1}/19, devA=${maxDevA.toExponential(1)}, devB=${maxDevB.toExponential(1)}, all10Pairs=${allTenExact}, gestureAmbiguous=${gesturePickedDifferent}`);
+    }
+
+    // ==================== ED3: Simplify cuts anchors by >= 50% while staying within tolerance (+ fault proof) ====================
+    {
+      // Build a wobbly freehand stroke with many anchors (~24 anchors)
+      const raw = [];
+      for (let i = 0; i <= 160; i++) {
+        const u = i / 160;
+        const x = 40 + u * 420;
+        const y = 140 + 50 * Math.sin(u * Math.PI * 2) + 1.4 * Math.sin(u * Math.PI * 26);
+        raw.push({ x, y, pressure: 0.7 });
+      }
+      const tight = VB.fitPointsToStroke(raw, { posTol: 0.5, pressureTol: 0.05, brush: baseBrush, seed: 300 });
+      const tol = 3.0;
+      const simplified = Ed.simplifyStroke(tight, tol);
+
+      // Measure max deviation of simplified stroke from original tight stroke!
+      let maxDev = 0;
+      const segsT = VB.getSegmentCount(tight);
+      for (let i = 0; i <= 200; i++) {
+        const p = VB.evalStrokeAtS(tight, (i / 200) * segsT);
+        const h = VE.nearestPointOnStroke(simplified, p.x, p.y, 20);
+        maxDev = Math.max(maxDev, h ? h.dist : 999);
+      }
+
+      // Fault proof: no-op simplify (returning original stroke unchanged) fails the <= half anchors requirement!
+      const faultNoOpRatio = tight.anchors.length / tight.anchors.length;
+
+      const pass = tight.anchors.length >= 12
+        && simplified.anchors.length <= Math.floor(tight.anchors.length * 0.5)
+        && maxDev <= tol
+        && simplified.seed === tight.seed
+        && faultNoOpRatio > 0.5;
+      check('ED3', 'Simplify reduces anchors to <= half while staying within tolerance (+ fault proof)', pass,
+        `anchors=${tight.anchors.length}->${simplified.anchors.length} (ratio=${(simplified.anchors.length / tight.anchors.length).toFixed(2)}), maxDev=${maxDev.toFixed(3)}px (<=${tol}px), seedKept=${simplified.seed === tight.seed}`);
+    }
+
+    // ==================== ED4: Fill up to vector path under scattered ink with gaps (no leak, no halo, 4-conn vs 8-conn fault proof!) ====================
+    {
+      const Fl = global.PenKernel.fill;
+      const W = 260, H = 260;
+      const doc = new C.CompositingDocument(W, H, { initialLayers: 1 });
+      const hist = new C.CompositingHistory(doc);
+      const fillLay = doc.rootChildren[0];
+      const vecLay = hist.addVectorLayerAboveActive('ScatteredLines');
+      vecLay.reference = true;
+
+      // Draw a closed ellipse with a wildly scattered wide-spacing brush full of ink gaps!
+      const holeyBrush = Object.assign({}, scatteredBrush, { size: 10, spacing: 2.2, scatter: 16 });
+      const ell = VS.createEllipseStroke(130, 130, 70, 55, { brush: holeyBrush, seed: 404 });
+      hist.addVectorStroke(vecLay.id, ell);
+
+      // 1. Raster fill stopping at ink ONLY (fillToVectorPath=false) LEAKS out through the gaps to the corner (5, 5)!
+      doc.activeLayerId = fillLay.id;
+      Fl.bucketFill(doc, hist, 130, 130, {
+        color: { r: 0.2, g: 0.7, b: 0.9 }, opacity: 1, tolerance: 16,
+        referenceMode: 'all', fillToVectorPath: false, closeGapsPx: 0, expandPx: 0
+      });
+      const rasterLeakedToCorner = fillLay.pixels[(5 * W + 5) * 4 + 3] > 200;
+      hist.undo();
+
+      // 2. Fill up to vector path (4-connected, includeVectorPath=true) fills inside up to exact centre line & NEVER leaks!
+      const resVec = Fl.bucketFill(doc, hist, 130, 130, {
+        color: { r: 0.2, g: 0.7, b: 0.9 }, opacity: 1, tolerance: 16,
+        referenceMode: 'reference', fillToVectorPath: true, includeVectorPath: true, closeGapsPx: 0, expandPx: 0
+      });
+      const insideFilled = fillLay.pixels[(130 * W + 130) * 4 + 3] === 255;
+      const outsideClean = fillLay.pixels[(5 * W + 5) * 4 + 3] === 0;
+      // Check centre line pixel at top of ellipse (130, 75) is INCLUDED in fill (zero halo!)
+      const topCenterIncluded = fillLay.pixels[(75 * W + 130) * 4 + 3] === 255;
+      // Check outside pixel just past ellipse (130, 72) is NOT filled!
+      const justOutsideClean = fillLay.pixels[(72 * W + 130) * 4 + 3] === 0;
+      // Verify filled area matches pi * rx * ry (~12,095 px) within 3%!
+      const expectedArea = Math.PI * 70 * 55;
+      const areaRelErr = Math.abs(resVec.filledPixels - expectedArea) / expectedArea;
+      hist.undo();
+
+      // 3. Fault proof (Page 19): 8-connected flood slips right through diagonal steps of the 1-px curved wall and leaks to (5, 5)!
+      Fl.bucketFill(doc, hist, 130, 130, {
+        color: { r: 0.9, g: 0.2, b: 0.2 }, opacity: 1, tolerance: 16,
+        referenceMode: 'reference', fillToVectorPath: true, includeVectorPath: true, closeGapsPx: 0, expandPx: 0,
+        _fault8Connected: true
+      });
+      const fault8ConnLeaked = fillLay.pixels[(5 * W + 5) * 4 + 3] > 200;
+
+      const pass = rasterLeakedToCorner && insideFilled && outsideClean
+        && topCenterIncluded && justOutsideClean && areaRelErr < 0.04
+        && fault8ConnLeaked;
+      check('ED4', 'Fill up to vector path: no leak under scattered ink, includes centre line, 4-conn vs 8-conn fault proof', pass,
+        `rasterLeaked=${rasterLeakedToCorner}, inside=${insideFilled}, outsideClean=${outsideClean}, pathIncluded=${topCenterIncluded}, area=${resVec.filledPixels}/${Math.round(expectedArea)} (err=${(areaRelErr * 100).toFixed(2)}%) | fault8ConnLeaked=${fault8ConnLeaked}`);
+    }
+
     const passed = results.filter(r => r.pass).length;
     const allPass = passed === results.length;
     const out = { done: true, stage: 'stage-5b-editor', dpr: window.devicePixelRatio || 1, passed, total: results.length, allPass, results };

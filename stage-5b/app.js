@@ -4438,7 +4438,10 @@
         color: colourState.getFgUnit(),
         opacity: activeBrushConfig().opacity !== undefined ? activeBrushConfig().opacity : 1,
         tolerance: Math.max(0, Math.min(255, parseInt(fillTolNum.value, 10) || 0)),
+        referenceMode: fillSampleSel.value,
         sampleAll: fillSampleSel.value === 'all',
+        fillToVectorPath: Boolean(fillVecPathCb && fillVecPathCb.checked),
+        includeVectorPath: Boolean(!fillIncVecCb || fillIncVecCb.checked),
         closeGapsPx: fillGapCb.checked ? (parseInt(fillGapNum.value, 10) || 4) : 0,
         expandPx: Math.max(0, Math.min(4, parseInt(fillExpandNum.value, 10) || 0)),
         antiAlias: fillAaCb.checked

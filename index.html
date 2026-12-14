@@ -412,6 +412,39 @@
         </dd>
       </dl>
     </section>
+
+    <section class="stage-card" id="stage-5b">
+      <div class="stage-header">
+        <h2>Stage 5B: Editing Vector Strokes</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: ED1–ED4 (7/7 × 6 scales) + App (5/5 × 6 scales) + CDP (6/6) + E1–E4 + Full Regression PASS</span>
+          <span class="badge pending">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Vector &amp; pixel Shape tools (Line, Polyline, Rectangle, Ellipse with exact κ handles within 0.028% of a true ellipse), Object tool (centre-line tap/box/lasso picking, sharp transform with optional Scale line width, seed-preserving restyling, Copy/Paste/Delete), Control Point tool (local anchor/handle drag redrawing only 2 adjacent segments, exact de Casteljau anchor insertion with 0/255 diff, anchor delete/refit, corner toggle, independent per-anchor line width), Connect (by gesture AND by choosing two explicit ends in crowded linework), Simplify, and 4-connected Fill up to vector path with Include vector path (zero leaks under scattered ink, zero paper halo).</p>
+      <div class="links">
+        <a class="btn primary" href="stage-5b/index.html">Open Stage 5B App</a>
+        <a class="btn" href="stage-5b/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-5b/editor-test.html">Run ED1–ED4 Core Suite</a>
+        <a class="btn" href="stage-5b/checks-report.html">Checks Report</a>
+        <a class="btn" href="stage-5b/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-5b-done</code></dd>
+        <dt>Known limitations</dt>
+        <dd>Connect joins with a straight segment (reshape with the Control Point tool); Pinch/Redraw line-reshaping brushes, pixel-to-vector tracing, boolean shape operations, text, and vector fills/gradients are out of scope; touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/specs/stage-5b-editing-vector-strokes.md">Stage 5B: editing vector strokes</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/specs/stage-5-vector-layers.md">Stage 5 overview</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/vectors/19-editing-vector-strokes.md">19. Editing vector strokes</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
   </main>
 </body>
 </html>

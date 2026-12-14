@@ -41,6 +41,7 @@ internal static class Program
                 "cdp-stage4a" => await Stage4Tests.RunCdpStage4AAsync(repoRoot, args.Skip(1).ToArray()),
                 "cdp-stage4b" => await Stage4Tests.RunCdpStage4BAsync(repoRoot, args.Skip(1).ToArray()),
                 "cdp-stage5a" => await Stage5Tests.RunCdpStage5AAsync(repoRoot, args.Skip(1).ToArray()),
+                "cdp-stage5b" => await Stage5Tests.RunCdpStage5BAsync(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };

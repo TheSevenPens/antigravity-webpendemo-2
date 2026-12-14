@@ -996,6 +996,75 @@
         check('VS7', 'Low-pressure large-brush vector stroke renders smoothly (no beading) & stays cut-invariant', pass,
           `dabs=${dabs.length}, maxRelGap=${maxRelGap.toFixed(3)}x diam, minCenterA=${minCenterAlpha}, cutKeysMatch=${cutKeysMatch}, maxCutPosDiff=${maxCutPosDiff.toExponential(2)}px`);
       }
+
+      // ==================== VE10: Thick stroke trimmed at thin self-intersection has zero protruding bump ====================
+      {
+        const thickBrush = Object.assign({}, baseBrush, {
+          size: 120, spacing: 0.15, minWidth: 1.5, hardness: 1.0,
+          dynamics: [{ input: 'pressure', setting: 'size', enabled: true, curve: { low: 0, high: 1, bend: 0 } }]
+        });
+        // Self-intersecting loop: starts thin (~11 px) going down x=220 (y=30->280), loops left,
+        // then becomes thick (~108 px) going right along y=150 across x=220 out to x=350!
+        const loop = VB.createVectorStroke({
+          brush: thickBrush, seed: 1010, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: 220, y: 30,  inX: 220, inY: 30,  outX: 220, outY: 110, corner: true,  pressure: 0.08 },
+            { x: 220, y: 280, inX: 220, inY: 200, outX: 220, outY: 340, corner: false, pressure: 0.08 },
+            { x: 90,  y: 260, inX: 150, inY: 340, outX: 50,  outY: 200, corner: false, pressure: 0.45 },
+            { x: 110, y: 150, inX: 60,  inY: 150, outX: 160, outY: 150, corner: false, pressure: 0.90 },
+            { x: 350, y: 150, inX: 270, inY: 150, outX: 350, outY: 150, corner: true,  pressure: 0.90 }
+          ]
+        });
+
+        const doc = new C.CompositingDocument(400, 360, { initialLayers: 0 });
+        const vl = C.createVectorLayerNode(400, 360, 'SelfX');
+        vl.strokes = [loop];
+        doc.rootChildren.push(vl);
+
+        // Erase the thick tail to the right of x=220 (swipe at x=290..310, y=150)
+        const sess = new VE.VectorEraserSession({ doc, layer: vl, mode: 'intersection', scope: 'current', radius: 12 });
+        sess.addPoint(290, 145);
+        sess.addPoint(310, 155);
+
+        const trimmed = vl.strokes.length === 1 ? vl.strokes[0] : null;
+        const W = 400, H = 360;
+        const pxGood = new Uint8ClampedArray(W * H * 4);
+        if (trimmed) VR.renderStrokeIntoRegion(trimmed, pxGood, W, H, { x: 0, y: 0, w: W, h: H });
+
+        // Check zero ink protruding to the right of the thin crossing stroke (x >= 229, y = 80..220)
+        let maxRightProtrudeA = 0;
+        for (let y = 80; y <= 220; y++) {
+          for (let x = 229; x <= 340; x++) {
+            const a = pxGood[(y * W + x) * 4 + 3];
+            if (a > maxRightProtrudeA) maxRightProtrudeA = a;
+          }
+        }
+        // Kept thick side just left of crossing (x=214, y=110..190) stays solid, and thin self-crossing leg stays intact!
+        const leftTopA = pxGood[(110 * W + 214) * 4 + 3];
+        const leftMidA = pxGood[(150 * W + 214) * 4 + 3];
+        const leftBotA = pxGood[(190 * W + 214) * 4 + 3];
+        const thinTopA = pxGood[(50 * W + 220) * 4 + 3];
+        const thinBotA = pxGood[(250 * W + 220) * 4 + 3];
+
+        // Fault proof: remove endClip -> semicircular bump protrudes out to x=245!
+        let faultBumpA = 0;
+        if (trimmed) {
+          const noClip = VB.cloneVectorStroke(trimmed, false);
+          delete noClip.endClip;
+          const pxFault = new Uint8ClampedArray(W * H * 4);
+          VR.renderStrokeIntoRegion(noClip, pxFault, W, H, { x: 0, y: 0, w: W, h: H });
+          faultBumpA = pxFault[(150 * W + 245) * 4 + 3];
+        }
+
+        const pass = Boolean(trimmed && trimmed.endClip)
+          && maxRightProtrudeA === 0
+          && leftTopA === 255 && leftMidA === 255 && leftBotA === 255
+          && thinTopA === 255 && thinBotA === 255
+          && faultBumpA === 255;
+
+        check('VE10', 'Thick stroke trimmed at thin self-intersection is flush (zero bump, + fault proof)', pass,
+          `hasEndClip=${Boolean(trimmed && trimmed.endClip)}, maxRightA=${maxRightProtrudeA}, keptSide=(${leftTopA},${leftMidA},${leftBotA}), thinLeg=(${thinTopA},${thinBotA}) | faultBumpA=${faultBumpA}`);
+      }
     }
 
     const passed = results.filter(r => r.pass).length;

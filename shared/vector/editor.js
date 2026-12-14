@@ -172,8 +172,30 @@
       const lx = (x - px) * sx, ly = (y - py) * sy;
       return { x: px + tx + lx * cosA - ly * sinA, y: py + ty + lx * sinA + ly * cosA };
     }
+    function mapVec(vx, vy) {
+      const lx = vx * sx, ly = vy * sy;
+      return { x: lx * cosA - ly * sinA, y: lx * sinA + ly * cosA };
+    }
+    function mapEndClip(c) {
+      if (!c) return null;
+      const cp = mapPt(c.x, c.y);
+      const tv = mapVec(c.tx, c.ty);
+      const tLen = Math.hypot(tv.x, tv.y) || 1;
+      const nv = mapVec(c.nx, c.ny);
+      const nLen = Math.hypot(nv.x, nv.y) || 1;
+      return {
+        x: cp.x, y: cp.y,
+        tx: tv.x / tLen, ty: tv.y / tLen,
+        nx: nv.x / nLen, ny: nv.y / nLen,
+        kappa: linScale > 1e-6 ? ((c.kappa || 0) / linScale) : 0,
+        range: (c.range || 0) * linScale,
+        maxAlong: (c.maxAlong || 0) * linScale
+      };
+    }
 
     const copy = VB.cloneVectorStroke(stroke, true);
+    if (copy.startClip) copy.startClip = mapEndClip(copy.startClip);
+    if (copy.endClip) copy.endClip = mapEndClip(copy.endClip);
     for (let i = 0; i < copy.anchors.length; i++) {
       const a = copy.anchors[i];
       const p = mapPt(a.x, a.y);
@@ -280,6 +302,8 @@
     a.x += dx; a.y += dy;
     a.inX += dx; a.inY += dy;
     a.outX += dx; a.outY += dy;
+    if (!copy.closed && anchorIdx === 0 && copy.startClip) delete copy.startClip;
+    if (!copy.closed && anchorIdx === copy.anchors.length - 1 && copy.endClip) delete copy.endClip;
     VB.computeStrokeBboxes(copy);
     return { stroke: copy, dirtyBbox: unionAdjacentBboxes(stroke, copy, anchorIdx) };
   }

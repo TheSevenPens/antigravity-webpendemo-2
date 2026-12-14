@@ -24,8 +24,21 @@
     return scratchMaskBuf;
   }
 
+  function evalEndClipAlpha(clip, x, y) {
+    const dx = x - clip.x;
+    const dy = y - clip.y;
+    let along = dx * clip.tx + dy * clip.ty;
+    const lim = clip.maxAlong || 200;
+    if (along > lim) along = lim;
+    else if (along < -lim) along = -lim;
+    const sdist = dx * clip.nx + dy * clip.ny - 0.5 * (clip.kappa || 0) * along * along;
+    if (sdist <= -0.5) return 0;
+    if (sdist >= 0.5) return 1;
+    return sdist + 0.5;
+  }
+
   // Stamp one round dab into a local Float32Array mask covering [rx0..rx1, ry0..ry1) — exact same math as CompositingDocument.stampMaskRound!
-  function stampRoundLocal(mask, rx0, ry0, rw, rh, cx, cy, radius, hardness, dabAlpha, isFlow, texObj, texStr, texScale) {
+  function stampRoundLocal(mask, rx0, ry0, rw, rh, cx, cy, radius, hardness, dabAlpha, isFlow, texObj, texStr, texScale, clip1, clip2) {
     if (radius <= 0 || dabAlpha <= 0) return;
     const minX = Math.max(rx0, Math.floor(cx - radius - 1));
     const minY = Math.max(ry0, Math.floor(cy - radius - 1));
@@ -42,12 +55,14 @@
     const texMask = hasTex ? texObj.mask : 255;
 
     for (let py = minY; py < maxY; py++) {
-      const dy = (py + 0.5) - cy;
+      const pyc = py + 0.5;
+      const dy = pyc - cy;
       const dy2 = dy * dy;
       const rowOff = (py - ry0) * rw;
       const texRow = hasTex ? ((Math.floor(py * texInvScale) & texMask) << 8) : 0;
       for (let px = minX; px < maxX; px++) {
-        const dx = (px + 0.5) - cx;
+        const pxc = px + 0.5;
+        const dx = pxc - cx;
         const dist = Math.sqrt(dx * dx + dy2) * invR;
         if (dist >= 1) continue;
         let cov;
@@ -59,6 +74,16 @@
         } else {
           const u = (dist - h) / Math.max(1e-6, 1 - h);
           cov = 1 - u * u * (3 - 2 * u);
+        }
+        if (clip1) {
+          const ca = evalEndClipAlpha(clip1, pxc, pyc);
+          if (ca <= 0) continue;
+          cov *= ca;
+        }
+        if (clip2) {
+          const ca = evalEndClipAlpha(clip2, pxc, pyc);
+          if (ca <= 0) continue;
+          cov *= ca;
         }
         if (hasTex) {
           const tv = texLut[texRow | (Math.floor(px * texInvScale) & texMask)];
@@ -74,7 +99,7 @@
   }
 
   // Stamp one backward-sampled image tip dab into local Float32Array mask — exact same math as CompositingDocument.stampMaskTip!
-  function stampTipLocal(mask, rx0, ry0, rw, rh, cx, cy, radius, angleRad, dabAlpha, tipObj, isFlow, texObj, texStr, texScale) {
+  function stampTipLocal(mask, rx0, ry0, rw, rh, cx, cy, radius, angleRad, dabAlpha, tipObj, isFlow, texObj, texStr, texScale, clip1, clip2) {
     if (radius <= 0 || dabAlpha <= 0 || !tipObj || !tipObj.data) return;
     const cosA = Math.cos(angleRad || 0);
     const sinA = Math.sin(angleRad || 0);
@@ -97,7 +122,8 @@
     const texMask = hasTex ? texObj.mask : 255;
 
     for (let py = minY; py < maxY; py++) {
-      const dy = (py + 0.5) - cy;
+      const pyc = py + 0.5;
+      const dy = pyc - cy;
       const dx0 = (minX + 0.5) - cx;
       let u = dx0 * duDx + dy * duDy;
       let v = dx0 * dvDx + dy * dvDy;
@@ -117,6 +143,16 @@
         const bot = tipData[r1 + x0] + (tipData[r1 + x1] - tipData[r1 + x0]) * tx;
         let cov = top + (bot - top) * ty;
         if (cov <= 0) continue;
+        if (clip1) {
+          const ca = evalEndClipAlpha(clip1, px + 0.5, pyc);
+          if (ca <= 0) continue;
+          cov *= ca;
+        }
+        if (clip2) {
+          const ca = evalEndClipAlpha(clip2, px + 0.5, pyc);
+          if (ca <= 0) continue;
+          cov *= ca;
+        }
         if (hasTex) {
           const tv = texLut[texRow | (Math.floor(px * texInvScale) & texMask)];
           cov *= (texBase + texStr * tv);
@@ -291,6 +327,10 @@
     const baseAngleRad = ((cfg.angleDeg || 0) * Math.PI) / 180;
     const baseFlow = cfg.id === 'airbrush' ? (cfg.flow !== undefined ? cfg.flow : 0.04) : (cfg.flow !== undefined ? cfg.flow : 1.0);
     const clip = { x: rx0, y: ry0, w: rw, h: rh };
+    const startClip = (!stroke.closed && stroke.startClip) ? stroke.startClip : null;
+    const endClip = (!stroke.closed && stroke.endClip) ? stroke.endClip : null;
+    const dStart = (stroke.anchors && stroke.anchors.length > 0) ? (stroke.anchors[0].d || 0) : 0;
+    const dEnd = (stroke.anchors && stroke.anchors.length > 0) ? (stroke.anchors[stroke.anchors.length - 1].d || 0) : 0;
 
     forEachStrokeDab(stroke, clip, dab => {
       const tf = P.computeTaperFactor(dab.d, dab.totalD, cfg.taper || 0, true);
@@ -324,12 +364,15 @@
       const bx = dab.x + perpX * ev.scatterPx;
       const by = dab.y + perpY * ev.scatterPx;
       const r = diam * 0.5;
+      const halfSpan = Math.max(0, (dEnd - dStart) * 0.48);
+      const c1 = (startClip && (dab.d - dStart) <= Math.min(halfSpan, Math.max(startClip.range, r * 1.6 + 6))) ? startClip : null;
+      const c2 = (endClip && (dEnd - dab.d) <= Math.min(halfSpan, Math.max(endClip.range, r * 1.6 + 6))) ? endClip : null;
 
       if (tipObj.id === 'round') {
-        stampRoundLocal(mask, rx0, ry0, rw, rh, bx, by, r, cfg.hardness !== undefined ? cfg.hardness : 1.0, dabAlpha, isFlow, texObj, texStr, texScale);
+        stampRoundLocal(mask, rx0, ry0, rw, rh, bx, by, r, cfg.hardness !== undefined ? cfg.hardness : 1.0, dabAlpha, isFlow, texObj, texStr, texScale, c1, c2);
       } else {
         const ang = D.resolveTipAngle(cfg.angleMode || 'fixed', ev.angleRad, dab.strokeDirRad, 0);
-        stampTipLocal(mask, rx0, ry0, rw, rh, bx, by, r, ang, dabAlpha, tipObj, isFlow, texObj, texStr, texScale);
+        stampTipLocal(mask, rx0, ry0, rw, rh, bx, by, r, ang, dabAlpha, tipObj, isFlow, texObj, texStr, texScale, c1, c2);
       }
     });
 

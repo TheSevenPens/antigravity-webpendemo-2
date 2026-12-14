@@ -237,14 +237,70 @@
     return hits;
   }
 
+  // Evaluate crossing stroke's exact position, unit tangent (tx, ty), and signed curvature kappa at parameter crossS
+  function evalCrossingCurveInfo(crossStroke, crossS) {
+    if (!crossStroke) return null;
+    const segCount = VB.getSegmentCount(crossStroke);
+    if (segCount <= 0) return null;
+    let clamped = crossStroke.closed
+      ? (((crossS % segCount) + segCount) % segCount)
+      : Math.max(0, Math.min(segCount, crossS));
+    let idx = Math.floor(clamped);
+    let t = clamped - idx;
+    if (!crossStroke.closed && idx >= segCount) { idx = segCount - 1; t = 1; }
+    const sc = VB.getSegmentCoords(crossStroke, idx);
+    const pt = VB.evalCubicPoint(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y, t);
+    const d1 = VB.evalCubicDeriv(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y, t);
+    const d2 = VB.evalCubicDeriv2(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y, t);
+    const speed = Math.hypot(d1.x, d1.y);
+    if (speed <= 1e-6) return null;
+    const tx = d1.x / speed, ty = d1.y / speed;
+    const cross = d1.x * d2.y - d1.y * d2.x;
+    const rawKappa = cross / (speed * speed * speed);
+    // Clamp extreme micro-kink curvature so clip boundary stays smooth
+    const kappa = Number.isFinite(rawKappa) ? Math.max(-0.02, Math.min(0.02, rawKappa)) : 0;
+    return { x: pt.x, y: pt.y, tx, ty, kappa };
+  }
+
+  // Build an anti-aliased flush intersection clip for a newly trimmed start or end of `piece`
+  function buildEndClipForCrossing(piece, isStart, crossInfo) {
+    if (!piece || piece.closed || !crossInfo) return null;
+    const segCount = VB.getSegmentCount(piece);
+    if (segCount <= 0) return null;
+    const ev = VB.evalStrokeAtS(piece, isStart ? 0 : segCount);
+    if (!ev) return null;
+    const sp = Math.hypot(ev.dx, ev.dy);
+    if (sp <= 1e-6) return null;
+    // Unit tangent pointing INTO the kept piece (away from the erased side)
+    const inX = (isStart ? ev.dx : -ev.dx) / sp;
+    const inY = (isStart ? ev.dy : -ev.dy) / sp;
+    // Left normal of crossing curve is (-ty, tx); orient normal toward kept interior (nx*inX + ny*inY > 0)
+    let nx = -crossInfo.ty, ny = crossInfo.tx;
+    let kappa = crossInfo.kappa || 0;
+    let dot = nx * inX + ny * inY;
+    if (dot < 0) {
+      nx = -nx; ny = -ny; kappa = -kappa; dot = -dot;
+    }
+    // Nearly tangential grazing crossing (< ~5 deg) has no clean half-plane split
+    if (dot < 0.08) return null;
+
+    const anchor = isStart ? piece.anchors[0] : piece.anchors[piece.anchors.length - 1];
+    const b = piece.brush || {};
+    const endRadius = 0.5 * Math.max(1, (b.size || 16) * (anchor.widthScale !== undefined ? anchor.widthScale : 1));
+    const pieceLen = VB.strokeArcLength(piece);
+    const range = Math.min(pieceLen * 0.48, Math.max(endRadius * 1.5, endRadius / Math.max(0.2, dot)) + 6);
+    const maxAlong = endRadius * 2.5 + 8;
+    return { x: crossInfo.x, y: crossInfo.y, tx: crossInfo.tx, ty: crossInfo.ty, nx, ny, kappa, range, maxAlong };
+  }
+
   // ==================== FIND ALL CROSSINGS + RESTING ENDS ON TARGET STROKE (VE2, VE3, VE4, VE7, VE8, VE9) ====================
-  function computeStrokeCrossings(targetStroke, scopeStrokes) {
+  function computeStrokeCrossingEntries(targetStroke, scopeStrokes) {
     if (!targetStroke._curveBbox) VB.computeStrokeBboxes(targetStroke);
     const segCount = VB.getSegmentCount(targetStroke);
     if (segCount <= 0) return [];
     const flatA = getFlattenedSegments(targetStroke);
     const segBboxesA = targetStroke._segBboxes;
-    const rawS = [];
+    const rawEntries = [];
 
     // 1. Self-intersections on targetStroke (VE4: loops crossing themselves!)
     for (let i = 0; i < segCount; i++) {
@@ -252,8 +308,10 @@
       // Single-segment self-crossing
       const selfSingle = findSegmentSegmentIntersections(scI, flatA[i], scI, flatA[i], true);
       for (let k = 0; k < selfSingle.length; k++) {
-        rawS.push(i + selfSingle[k].tA);
-        rawS.push(i + selfSingle[k].tB);
+        const sA = i + selfSingle[k].tA;
+        const sB = i + selfSingle[k].tB;
+        rawEntries.push({ s: sA, crossInfo: evalCrossingCurveInfo(targetStroke, sB) });
+        rawEntries.push({ s: sB, crossInfo: evalCrossingCurveInfo(targetStroke, sA) });
       }
       // Cross-segment self-crossing (i < j)
       for (let j = i + 1; j < segCount; j++) {
@@ -265,18 +323,20 @@
           // Skip shared anchor between adjacent segments!
           if (j === i + 1 && h.tA >= 1 - 1e-4 && h.tB <= 1e-4) continue;
           if (targetStroke.closed && i === 0 && j === segCount - 1 && h.tA <= 1e-4 && h.tB >= 1 - 1e-4) continue;
-          rawS.push(i + h.tA);
-          rawS.push(j + h.tB);
+          const sA = i + h.tA;
+          const sB = j + h.tB;
+          rawEntries.push({ s: sA, crossInfo: evalCrossingCurveInfo(targetStroke, sB) });
+          rawEntries.push({ s: sB, crossInfo: evalCrossingCurveInfo(targetStroke, sA) });
         }
       }
     }
 
     // Helper: check if an endpoint (x, y) rests within 0.5 px of targetStroke's centre line (VE8!)
-    function checkRestingEndpoint(px, py, excludeFn) {
+    function checkRestingEndpoint(px, py, excludeFn, crossStroke, crossEndS) {
       const hit = nearestPointOnStroke(targetStroke, px, py, END_REST_TOL_PX, excludeFn);
       if (!hit || hit.dist > END_REST_TOL_PX) return;
       if (!targetStroke.closed && (hit.s <= 1e-4 || hit.s >= segCount - 1e-4)) return;
-      rawS.push(hit.s);
+      rawEntries.push({ s: hit.s, crossInfo: evalCrossingCurveInfo(crossStroke, crossEndS) });
     }
 
     // 2. Self resting ends on targetStroke (Seven's loop test! After trimming tail, remaining end rests on own loop!)
@@ -297,8 +357,8 @@
       // Check each segment strictly far enough along s from the endpoint itself
       const nearStartExcl = (s) => s <= 0.05 || excludeNearStart(s);
       const nearEndExcl = (s) => s >= segCount - 0.05 || excludeNearEnd(s);
-      checkRestingEndpoint(startA.x, startA.y, nearStartExcl);
-      checkRestingEndpoint(endA.x, endA.y, nearEndExcl);
+      checkRestingEndpoint(startA.x, startA.y, nearStartExcl, targetStroke, 0);
+      checkRestingEndpoint(endA.x, endA.y, nearEndExcl, targetStroke, segCount);
     }
 
     // 3. Crossings & resting ends from all OTHER strokes in scope (VE2, VE7, VE8, VE9)
@@ -321,7 +381,10 @@
           const scB = VB.getSegmentCoords(other, j);
           const hits = findSegmentSegmentIntersections(scA, flatA[i], scB, flatB[j], false);
           for (let k = 0; k < hits.length; k++) {
-            rawS.push(i + hits[k].tA);
+            rawEntries.push({
+              s: i + hits[k].tA,
+              crossInfo: evalCrossingCurveInfo(other, j + hits[k].tB)
+            });
           }
         }
       }
@@ -330,34 +393,40 @@
       if (!other.closed && other.anchors.length >= 2) {
         const a0 = other.anchors[0];
         const a1 = other.anchors[other.anchors.length - 1];
-        checkRestingEndpoint(a0.x, a0.y, null);
-        checkRestingEndpoint(a1.x, a1.y, null);
+        checkRestingEndpoint(a0.x, a0.y, null, other, 0);
+        checkRestingEndpoint(a1.x, a1.y, null, other, segCountB);
       }
     }
 
     // Normalize, sort, and deduplicate crossings
     const clean = [];
-    for (let i = 0; i < rawS.length; i++) {
-      let s = rawS[i];
+    for (let i = 0; i < rawEntries.length; i++) {
+      let s = rawEntries[i].s;
       if (targetStroke.closed) {
         s = ((s % segCount) + segCount) % segCount;
-        clean.push(s);
+        clean.push({ s, crossInfo: rawEntries[i].crossInfo });
       } else {
-        if (s > 1e-4 && s < segCount - 1e-4) clean.push(s);
+        if (s > 1e-4 && s < segCount - 1e-4) clean.push({ s, crossInfo: rawEntries[i].crossInfo });
       }
     }
-    clean.sort((a, b) => a - b);
+    clean.sort((a, b) => a.s - b.s);
 
     const dedup = [];
     for (let i = 0; i < clean.length; i++) {
-      if (dedup.length === 0 || clean[i] - dedup[dedup.length - 1] > 1e-4) {
+      if (dedup.length === 0 || clean[i].s - dedup[dedup.length - 1].s > 1e-4) {
         dedup.push(clean[i]);
+      } else if (!dedup[dedup.length - 1].crossInfo && clean[i].crossInfo) {
+        dedup[dedup.length - 1].crossInfo = clean[i].crossInfo;
       }
     }
-    if (targetStroke.closed && dedup.length >= 2 && (segCount - dedup[dedup.length - 1] + dedup[0]) <= 1e-4) {
+    if (targetStroke.closed && dedup.length >= 2 && (segCount - dedup[dedup.length - 1].s + dedup[0].s) <= 1e-4) {
       dedup.pop();
     }
     return dedup;
+  }
+
+  function computeStrokeCrossings(targetStroke, scopeStrokes) {
+    return computeStrokeCrossingEntries(targetStroke, scopeStrokes).map(e => e.s);
   }
 
   // ==================== CENTRE-LINE TOUCH DETECTION (NEVER BY INK!) ====================
@@ -539,18 +608,30 @@
     }
 
     // mode === 'intersection'
-    let cuts = crossingCache ? crossingCache.get(stroke.id) : null;
-    if (!cuts) {
-      cuts = computeStrokeCrossings(stroke, scopeStrokes);
-      if (crossingCache) crossingCache.set(stroke.id, cuts);
+    let cutEntries = crossingCache ? crossingCache.get(stroke.id) : null;
+    if (!cutEntries) {
+      cutEntries = computeStrokeCrossingEntries(stroke, scopeStrokes);
+      if (crossingCache) crossingCache.set(stroke.id, cutEntries);
     }
 
     const segCount = VB.getSegmentCount(stroke);
 
+    function findCutInfo(targetS) {
+      const normS = stroke.closed ? (((targetS % segCount) + segCount) % segCount) : targetS;
+      for (let i = 0; i < cutEntries.length; i++) {
+        const d = Math.abs(cutEntries[i].s - normS);
+        if (d <= 1e-3 || (stroke.closed && Math.abs(d - segCount) <= 1e-3)) {
+          return cutEntries[i].crossInfo;
+        }
+      }
+      return null;
+    }
+
     if (!stroke.closed) {
-      if (cuts.length === 0) {
+      if (cutEntries.length === 0) {
         return { changed: true, pieces: [] }; // Lone stroke with no crossings -> removed whole (VE2)
       }
+      const cuts = cutEntries.map(e => e.s);
       const bounds = [0].concat(cuts, [segCount]);
       const spans = [];
       let anyRemoved = false;
@@ -575,17 +656,31 @@
       }
       const pieces = [];
       for (let i = 0; i < merged.length; i++) {
-        const p = VB.sliceStroke(stroke, merged[i][0], merged[i][1]);
-        if (p && VB.strokeArcLength(p) >= MIN_PIECE_LEN_PX) pieces.push(p);
+        const sA = merged[i][0], sB = merged[i][1];
+        const p = VB.sliceStroke(stroke, sA, sB);
+        if (p && VB.strokeArcLength(p) >= MIN_PIECE_LEN_PX) {
+          if (sA > 1e-4) {
+            const ci = findCutInfo(sA);
+            const clip = buildEndClipForCrossing(p, true, ci);
+            if (clip) p.startClip = clip;
+          }
+          if (sB < segCount - 1e-4) {
+            const ci = findCutInfo(sB);
+            const clip = buildEndClipForCrossing(p, false, ci);
+            if (clip) p.endClip = clip;
+          }
+          pieces.push(p);
+        }
       }
       return { changed: true, pieces };
     }
 
     // Closed stroke (VE4): < 2 crossings -> disappears completely!
-    if (cuts.length < 2) {
+    if (cutEntries.length < 2) {
       return { changed: true, pieces: [] };
     }
 
+    const cuts = cutEntries.map(e => e.s);
     const cyclicSpans = [];
     let anyRemoved = false;
     for (let i = 0; i < cuts.length; i++) {
@@ -619,8 +714,15 @@
 
     const pieces = [];
     for (let i = 0; i < merged.length; i++) {
-      const p = VB.sliceStroke(stroke, merged[i][0], merged[i][1]);
-      if (p && VB.strokeArcLength(p) >= MIN_PIECE_LEN_PX) pieces.push(p);
+      const sA = merged[i][0], sB = merged[i][1];
+      const p = VB.sliceStroke(stroke, sA, sB);
+      if (p && VB.strokeArcLength(p) >= MIN_PIECE_LEN_PX) {
+        const clipA = buildEndClipForCrossing(p, true, findCutInfo(sA));
+        if (clipA) p.startClip = clipA;
+        const clipB = buildEndClipForCrossing(p, false, findCutInfo(sB));
+        if (clipB) p.endClip = clipB;
+        pieces.push(p);
+      }
     }
     return { changed: true, pieces };
   }

@@ -356,6 +356,18 @@
     stroke._path2d = null;
   }
 
+  function cloneEndClip(c) {
+    if (!c) return null;
+    return {
+      x: c.x, y: c.y,
+      tx: c.tx, ty: c.ty,
+      nx: c.nx, ny: c.ny,
+      kappa: c.kappa || 0,
+      range: c.range || 0,
+      maxAlong: c.maxAlong || 0
+    };
+  }
+
   function createVectorStroke(opts) {
     const o = opts || {};
     const stroke = {
@@ -372,6 +384,8 @@
       _segBboxes: null,
       _path2d: null
     };
+    if (!stroke.closed && o.startClip) stroke.startClip = cloneEndClip(o.startClip);
+    if (!stroke.closed && o.endClip) stroke.endClip = cloneEndClip(o.endClip);
     if (o.assignDabDistances) {
       assignInitialDabDistances(stroke);
     } else if (stroke.endD === undefined && !stroke.closed && stroke.anchors.length > 0) {
@@ -390,6 +404,8 @@
       anchors: stroke.anchors,
       endD: stroke.endD,
       taperTotalD: stroke.taperTotalD,
+      startClip: stroke.startClip,
+      endClip: stroke.endClip,
       brush: stroke.brush,
       assignDabDistances: false
     });
@@ -539,6 +555,8 @@
         seed: stroke.seed,
         closed: false,
         taperTotalD: parentTaperTotalD,
+        startClip: (!stroke.closed && a <= 1e-7) ? stroke.startClip : null,
+        endClip: (!stroke.closed && b >= segCount - 1e-7) ? stroke.endClip : null,
         anchors: [startAnchor, endAnchor],
         brush: stroke.brush
       });
@@ -610,6 +628,8 @@
       seed: stroke.seed,
       closed: false,
       taperTotalD: parentTaperTotalD,
+      startClip: (!stroke.closed && a <= 1e-7) ? stroke.startClip : null,
+      endClip: (!stroke.closed && b >= segCount - 1e-7) ? stroke.endClip : null,
       anchors: outAnchors,
       brush: stroke.brush
     });

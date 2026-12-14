@@ -942,6 +942,60 @@
         check('VS6', 'Slow shallow quantized curves stay bounded (no handle blowups / extraneous lines)', pass,
           `pts=${slowPts.length} | strict: anchors=${sStrict.anchors}, maxH/C=${sStrict.maxRatio.toFixed(2)}, overshoot=${sStrict.maxOvershoot.toFixed(2)}px, lenRatio=${sStrict.lenRatio.toFixed(3)} | zoomed: anchors=${sZoomed.anchors}, maxH/C=${sZoomed.maxRatio.toFixed(2)}, overshoot=${sZoomed.maxOvershoot.toFixed(2)}px | shelf3=${s3.maxRatio.toFixed(2)}, shelf4=${s4.maxRatio.toFixed(2)}`);
       }
+
+      // ==================== VS7: Low-pressure large-brush vector stroke has zero dab beading & exact cut-invariance ====================
+      {
+        const bigBrush = Object.assign({}, baseBrush, {
+          size: 49, spacing: 0.15, minWidth: 1.5, hardness: 1.0,
+          dynamics: [{ input: 'pressure', setting: 'size', enabled: true, curve: { low: 0, high: 1, bend: 0 } }]
+        });
+        const stroke = VB.createVectorStroke({
+          brush: bigBrush, seed: 707, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: 20, y: 60, inX: 20, inY: 60, outX: 90, outY: 60, corner: true, pressure: 0.08 },
+            { x: 220, y: 60, inX: 150, inY: 60, outX: 290, outY: 60, corner: false, pressure: 0.35 },
+            { x: 380, y: 60, inX: 330, inY: 60, outX: 380, outY: 60, corner: true, pressure: 0.75 }
+          ]
+        });
+
+        // 1. Check local dab gap never exceeds 0.18 * localDiam (previously reached 1.4x diam = detached beads!)
+        const dabs = [];
+        VR.forEachStrokeDab(stroke, null, d => dabs.push(d));
+        let maxRelGap = 0;
+        for (let i = 1; i < dabs.length; i++) {
+          const gap = dabs[i].d - dabs[i - 1].d;
+          const pMid = 0.5 * (dabs[i].pressure + dabs[i - 1].pressure);
+          const localDiam = 1.5 + (49 - 1.5) * pMid;
+          maxRelGap = Math.max(maxRelGap, gap / localDiam);
+        }
+
+        // 2. Render full stroke and check continuous centerline alpha (no gaps/beading) AND exact cut-invariance across thin region
+        const W = 400, H = 120;
+        const pxFull = new Uint8ClampedArray(W * H * 4);
+        VR.renderStrokeIntoRegion(stroke, pxFull, W, H, { x: 0, y: 0, w: W, h: H });
+        let minCenterAlpha = 255;
+        for (let x = 22; x <= 378; x++) {
+          const a = pxFull[(60 * W + x) * 4 + 3];
+          if (a < minCenterAlpha) minCenterAlpha = a;
+        }
+
+        // Cut right inside the low-pressure dyadic-subdivided region (s = 0.37) and verify exact dab-list invariance!
+        const left = VB.sliceStroke(stroke, 0, 0.37);
+        const right = VB.sliceStroke(stroke, 0.37, 2.0);
+        const dabsCut = [];
+        VR.forEachStrokeDab(left, null, d => dabsCut.push(d));
+        VR.forEachStrokeDab(right, null, d => dabsCut.push(d));
+        let maxCutPosDiff = 0, cutKeysMatch = (dabs.length === dabsCut.length);
+        for (let i = 0; i < Math.min(dabs.length, dabsCut.length); i++) {
+          const a = dabs[i], b = dabsCut[i];
+          if (a.k !== b.k || a.randVal !== b.randVal || Math.abs(a.pressure - b.pressure) > 1e-6) cutKeysMatch = false;
+          maxCutPosDiff = Math.max(maxCutPosDiff, Math.hypot(a.x - b.x, a.y - b.y));
+        }
+
+        const pass = dabs.length > 80 && maxRelGap <= 0.18 && minCenterAlpha >= 250 && cutKeysMatch && maxCutPosDiff < 1e-4;
+        check('VS7', 'Low-pressure large-brush vector stroke renders smoothly (no beading) & stays cut-invariant', pass,
+          `dabs=${dabs.length}, maxRelGap=${maxRelGap.toFixed(3)}x diam, minCenterA=${minCenterAlpha}, cutKeysMatch=${cutKeysMatch}, maxCutPosDiff=${maxCutPosDiff.toExponential(2)}px`);
+      }
     }
 
     const passed = results.filter(r => r.pass).length;

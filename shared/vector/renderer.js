@@ -130,13 +130,42 @@
     }
   }
 
-  // Generate exact deterministic dabs for a vector stroke at fixed dab distances `k * spacingPx`!
-  // Supports optional clipRect so segments completely outside clipRect are skipped instantly!
+  // Deterministic diameter estimate at (pressure, widthScale, d) used to compute local dab spacing
+  // matching the raster brush engine (spacing * currentDiam, clamped to >= minStep).
+  function evalDeterministicDiam(cfg, pressure, widthScale, d, totalD) {
+    const tf = P.computeTaperFactor(d, totalD, cfg.taper || 0, true);
+    const inputState = D.buildInputState({ pressure, altitude: Math.PI * 0.5, azimuth: 0, twist: 0 }, 0, 0.5);
+    const ev = D.evaluateDynamics({
+      size: cfg.size,
+      opacity: 1.0,
+      flow: 1.0,
+      strength: 0.7,
+      angleRad: 0,
+      scatter: 0
+    }, cfg.dynamics, inputState, 0);
+    let diam = ev.size * tf;
+    if (ev.size > 0 && cfg.minWidth > 0) {
+      const frac = Math.min(1, ev.size / Math.max(1e-6, cfg.size));
+      diam = (cfg.minWidth + (cfg.size - cfg.minWidth) * frac) * tf;
+    }
+    diam *= (widthScale !== undefined ? widthScale : 1.0);
+    return diam;
+  }
+
+  // Generate exact deterministic dabs for a vector stroke with local-diameter dyadic spacing:
+  // - Base dabs sit at k * spBase (where spBase = max(0.75, size * spacing)).
+  // - Where local diameter shrinks (low pressure, taper, or narrowed widthScale), dyadic midpoint
+  //   levels L = 1..maxLevel activate strictly as a pure local function of d (localStep(d) < spBase / 2^(L-1)).
+  //   This guarantees BOTH smooth raster-matched spacing (zero beading/scalloping) AND exact
+  //   bit-for-bit cut-invariance (VS3) under arbitrary de Casteljau splits!
   function forEachStrokeDab(stroke, clipRect, callback) {
     const segCount = VB.getSegmentCount(stroke);
     if (segCount <= 0) return;
-    const sp = VB.getStrokeSpacingPx(stroke);
+    const spBase = VB.getStrokeSpacingPx(stroke);
     const b = stroke.brush || {};
+    const spacingFrac = b.spacing || 0.15;
+    const minStep = b.id === 'airbrush' ? 1.0 : 0.5;
+    const globalMaxLevel = spBase > minStep ? Math.min(7, Math.ceil(Math.log2(spBase / minStep))) : 0;
     const totalD = stroke.taperTotalD !== undefined ? stroke.taperTotalD : (stroke.endD || 0);
     const pad = ((b.size || 16) * 2 + (b.scatter || 0) + 4);
     if (!stroke._segBboxes) VB.computeStrokeBboxes(stroke);
@@ -155,35 +184,83 @@
       const d0 = dr.d0, d1 = dr.d1;
       const dSpan = d1 - d0;
 
-      // Include k = ceil(d0 / sp) .. floor(d1 / sp), avoiding double-stamping exact anchor or cut boundaries!
-      let kStart = Math.ceil((d0 - 1e-9) / sp);
-      if ((i > 0 || d0 > 1e-7) && Math.abs(kStart * sp - d0) <= 1e-7) kStart++;
-      let kEnd = Math.floor((d1 + 1e-9) / sp);
-      if (stroke.closed && i === segCount - 1 && Math.abs(kEnd * sp - d1) <= 1e-7) kEnd--;
+      // Lower bound on local spacing across segment [d0, d1] to determine finest dyadic grid needed here
+      let segMaxLevel = 0;
+      if (globalMaxLevel > 0) {
+        const diam0 = evalDeterministicDiam(b, sc.a0.pressure, sc.a0.widthScale, d0, totalD);
+        const diam1 = evalDeterministicDiam(b, sc.a1.pressure, sc.a1.widthScale, d1, totalD);
+        const minDiam = Math.min(diam0, diam1);
+        const minLocalStep = Math.max(minStep, spacingFrac * Math.max(0.5, minDiam));
+        let testSp = spBase;
+        while (segMaxLevel < globalMaxLevel && minLocalStep < testSp) {
+          segMaxLevel++;
+          testSp *= 0.5;
+        }
+      }
+
+      const mult = 1 << segMaxLevel;
+      const fineSp = spBase / mult;
+
+      // Include j = ceil(d0 / fineSp) .. floor(d1 / fineSp), avoiding double-stamping exact anchor or cut boundaries!
+      let jStart = Math.ceil((d0 - 1e-9) / fineSp);
+      if ((i > 0 || d0 > 1e-7) && Math.abs(jStart * fineSp - d0) <= 1e-7) jStart++;
+      let jEnd = Math.floor((d1 + 1e-9) / fineSp);
+      if (stroke.closed && i === segCount - 1 && Math.abs(jEnd * fineSp - d1) <= 1e-7) jEnd--;
 
       // Degenerate single-tap stroke (segCount === 1 && dSpan < 0.05) -> ensure k=0 dab stamps once!
-      if (segCount === 1 && dSpan < 0.05 && kEnd < kStart) {
-        kStart = 0; kEnd = 0;
+      if (segCount === 1 && dSpan < 0.05 && jEnd < jStart) {
+        jStart = 0; jEnd = 0;
       }
-      if (kEnd < kStart) continue;
+      if (jEnd < jStart) continue;
 
       const lut = VB.buildSegmentArcLut(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y);
 
-      for (let k = kStart; k <= kEnd; k++) {
-        const dk = k * sp;
+      for (let j = jStart; j <= jEnd; j++) {
+        // Canonical dyadic level L and odd index oddJ (independent of segMaxLevel -> 100% cut-invariant!)
+        let oddJ = j, tz = 0;
+        if (oddJ === 0) {
+          tz = segMaxLevel;
+        } else {
+          while (tz < segMaxLevel && (oddJ % 2) === 0) {
+            oddJ /= 2;
+            tz++;
+          }
+        }
+        const L = segMaxLevel - tz;
+
+        const dk = j * fineSp;
         const frac = dSpan > 1e-9 ? clamp01((dk - d0) / dSpan) : 0;
         const t = VB.arcLengthToT(lut, frac * lut.length);
+        const pressure = VB.lerp(sc.a0.pressure, sc.a1.pressure, t);
+        const widthScale = VB.lerp(sc.a0.widthScale, sc.a1.widthScale, t);
+
+        let flowRatio = 1.0;
+        if (globalMaxLevel > 0) {
+          const detDiam = evalDeterministicDiam(b, pressure, widthScale, dk, totalD);
+          const localStep = Math.max(minStep, spacingFrac * Math.max(0.5, detDiam));
+          let activeLevel = 0;
+          let curSp = spBase;
+          while (activeLevel < globalMaxLevel && localStep < curSp) {
+            activeLevel++;
+            curSp *= 0.5;
+          }
+          if (L > activeLevel) continue;
+          if (activeLevel > 0) {
+            flowRatio = Math.min(1.0, curSp / Math.max(1e-6, localStep));
+          }
+        }
+
         const pt = VB.evalCubicPoint(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y, t);
         const dv = VB.evalCubicDeriv(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y, t);
         const dirRad = (Math.hypot(dv.x, dv.y) > 1e-9) ? Math.atan2(dv.y, dv.x) : 0;
-        const pressure = VB.lerp(sc.a0.pressure, sc.a1.pressure, t);
-        const widthScale = VB.lerp(sc.a0.widthScale, sc.a1.widthScale, t);
         const opacityScale = VB.lerp(sc.a0.opacityScale, sc.a1.opacityScale, t);
-        const rnd = VB.dabRandom(stroke.seed, k);
+        const dabKey = L === 0 ? oddJ : ((L * 268435456) + oddJ);
+        const rnd = VB.dabRandom(stroke.seed, dabKey);
         callback({
-          k, d: dk, totalD,
+          k: dabKey, d: dk, totalD,
           x: pt.x, y: pt.y,
           pressure, widthScale, opacityScale,
+          flowRatio,
           strokeDirRad: dirRad,
           randVal: rnd.randVal,
           scatterSign: rnd.scatterSign
@@ -235,7 +312,11 @@
       diam *= (dab.widthScale !== undefined ? dab.widthScale : 1.0);
       if (!(diam > 0)) return;
 
-      const dabAlpha = clamp01(ev.opacity * ev.flow * (dab.opacityScale !== undefined ? dab.opacityScale : 1.0));
+      let effFlow = ev.flow;
+      if (isFlow && dab.flowRatio !== undefined && dab.flowRatio < 0.999 && effFlow > 0 && effFlow < 1) {
+        effFlow = 1 - Math.pow(1 - effFlow, dab.flowRatio);
+      }
+      const dabAlpha = clamp01(ev.opacity * effFlow * (dab.opacityScale !== undefined ? dab.opacityScale : 1.0));
       if (!(dabAlpha > 0)) return;
 
       const perpX = -Math.sin(dab.strokeDirRad);

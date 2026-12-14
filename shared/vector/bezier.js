@@ -372,7 +372,11 @@
       _segBboxes: null,
       _path2d: null
     };
-    if (o.assignDabDistances) assignInitialDabDistances(stroke);
+    if (o.assignDabDistances) {
+      assignInitialDabDistances(stroke);
+    } else if (stroke.endD === undefined && !stroke.closed && stroke.anchors.length > 0) {
+      stroke.endD = stroke.anchors[stroke.anchors.length - 1].d || 0;
+    }
     computeStrokeBboxes(stroke);
     return stroke;
   }

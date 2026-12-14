@@ -265,15 +265,34 @@
         const warnVisible = app.trClipWarn.classList.contains('visible') && app.trClipWarn.textContent.includes('50%');
         app.cancelTransform();
         app.setTool('brush');
-        // Verify Select dropdown actually opens visibly and unclipped within viewport
-        const selBtn = document.getElementById('select-menu-btn');
-        const selMenuEl = document.getElementById('select-menu');
-        selBtn.click();
-        const smRect = selMenuEl.getBoundingClientRect();
-        const menuVisible = selMenuEl.classList.contains('open') && smRect.width > 120 && smRect.height > 120 && smRect.right <= window.innerWidth && smRect.bottom <= window.innerHeight;
-        document.body.click();
-        check('UI-3C', 'Pen selection mode buttons, unclipped Select dropdown, and transform outside-canvas % warning all work',
-          addActive && warnVisible && menuVisible, `addBtnActive=${addActive}, selectMenu=${Math.round(smRect.width)}x${Math.round(smRect.height)} (open=${menuVisible}), warnText="${app.trClipWarn.textContent}"`);
+        // Verify all dropdown popups (Select, Export, Adjustment, Blend) open unclipped and pass real elementFromPoint hit-testing!
+        function checkPopupHit(btnId, menuId, itemSelector) {
+          const btn = document.getElementById(btnId);
+          const menu = document.getElementById(menuId);
+          btn.click();
+          const item = menu.querySelector(itemSelector);
+          const r = item ? item.getBoundingClientRect() : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+          const cx = r.left + r.width * 0.5;
+          const cy = r.top + r.height * 0.5;
+          const hit = (r.width > 0 && r.height > 0) ? document.elementFromPoint(cx, cy) : null;
+          const ok = Boolean(
+            menu.classList.contains('open') &&
+            item &&
+            r.width > 40 && r.height > 14 &&
+            r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight &&
+            (hit === item || (hit && item.contains(hit)))
+          );
+          document.body.click();
+          return { ok, hitId: hit ? (hit.id || hit.tagName) : 'null', w: Math.round(r.width), h: Math.round(r.height) };
+        }
+        const pSel = checkPopupHit('select-menu-btn', 'select-menu', '#sel-all-btn');
+        const pExp = checkPopupHit('export-btn', 'export-menu', '#export-paper-btn');
+        const pAdj = checkPopupHit('layer-adj-btn', 'adj-menu', '[data-add-adj="hsl"]');
+        const pBld = checkPopupHit('blend-menu-btn', 'blend-menu-popup', '[data-blend-mode="multiply"]');
+        const popupsOk = pSel.ok && pExp.ok && pAdj.ok && pBld.ok;
+        check('UI-3C', 'Pen selection mode buttons, elementFromPoint-verified dropdowns (Select/Export/Adj/Blend), and transform warning all work',
+          addActive && warnVisible && popupsOk,
+          `addBtn=${addActive}, selHit=${pSel.hitId}(${pSel.ok}), expHit=${pExp.hitId}(${pExp.ok}), adjHit=${pAdj.hitId}(${pAdj.ok}), bldHit=${pBld.hitId}(${pBld.ok}), warn="${app.trClipWarn.textContent}"`);
       }
       {
         // UI-3C-2: Reselect (Ctrl+Shift+D), [ ] bracket brush size hotkeys (even with slider focused), Backspace/Delete clear, and Airbrush dab-based vs timed mode!

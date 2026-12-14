@@ -118,12 +118,12 @@
     <section class="meta-card">
       <h2>Traceability</h2>
       <dl>
-        <dt>Brief</dt>
-        <dd><a href="https://github.com/TheSevenPens/devnotes/issues/88">TheSevenPens/devnotes#88</a></dd>
-        <dt>devnotes commit</dt>
-        <dd><a href="https://github.com/TheSevenPens/devnotes/commit/af608546610b278f7682a4c23baa09e0059ceb7d"><code>af608546610b278f7682a4c23baa09e0059ceb7d</code></a> (2026-12-13)</dd>
+        <dt>Stage 1–2 brief &amp; commit</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/issues/88">TheSevenPens/devnotes#88</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/af608546610b278f7682a4c23baa09e0059ceb7d"><code>af608546610b278f7682a4c23baa09e0059ceb7d</code></a></dd>
+        <dt>Stage 3 brief &amp; commit</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/issues/95">TheSevenPens/devnotes#95</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/d59450ac55a37b35306554ab5438b90390832972"><code>d59450ac55a37b35306554ab5438b90390832972</code></a></dd>
         <dt>Stage specs</dt>
-        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
       </dl>
     </section>
 
@@ -132,7 +132,7 @@
         <h2>Stage 1: Pen tester</h2>
         <div class="badges">
           <span class="badge ok">Automated checks: 53/53 + CDP 6/6 + D4 PASS</span>
-          <span class="badge warn">Real-pen test: pending</span>
+          <span class="badge ok">Real-pen test: passed (Seven)</span>
         </div>
       </div>
       <p>A pen diagnostic page showing whether a pen works, what values it sends, live pressure graph, five test brushes, and eraser colour detection.</p>
@@ -171,8 +171,8 @@
       <div class="stage-header">
         <h2>Stage 2: Painter</h2>
         <div class="badges">
-          <span class="badge ok">Automated checks: 52/52 + V9 + CDP + LongUndo PASS</span>
-          <span class="badge warn">Real-pen test: pending</span>
+          <span class="badge ok">Automated checks: 52/52 + V9 + CDP + LongUndo + PF8 PASS</span>
+          <span class="badge ok">Real-pen test: passed (Seven)</span>
         </div>
       </div>
       <p>Core painting app built on Stage 1's kernel: view transforms (zoom, rotate, flip, exact 100%), layers with tile-based undo, image import and both PNG exports, per-brush pressure curve editor and smoothing, Round/Airbrush/Pencil/Eraser brushes, and custom HSV colour picker with eyedropper.</p>
@@ -184,7 +184,7 @@
       </div>
       <dl>
         <dt>End tag</dt>
-        <dd><code>stage-2-done</code> (pending Seven's real-pen test)</dd>
+        <dd><code>stage-2-done</code></dd>
         <dt>Spec</dt>
         <dd><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/specs/stage-2-painter.md">Stage 2: painter</a></dd>
         <dt>Guide pages used</dt>
@@ -199,6 +199,41 @@
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/painting-app-ui/view-management.md">View management</a></li>
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/painting-app-ui/layer-management.md">Layer management</a></li>
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/painting-app-ui/colour-picker.md">Colour picker</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
+
+    <section class="stage-card" id="stage-3a">
+      <div class="stage-header">
+        <h2>Stage 3A: Compositing</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: 20/20 + CDP 6/6 + 12-Layer Cache + PF8 PASS</span>
+          <span class="badge warn">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Full 17-mode W3C sRGB compositing engine: isolated &amp; pass-through groups, clipping runs, paintable layer/group/adjustment masks, Invert/HSL/Levels adjustment layers, live stroke inside the tree, lazy 8-bit tile cache below the active layer, and blend menu hover preview.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-3a/index.html">Open Stage 3A App</a>
+        <a class="btn" href="stage-3a/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-3a/checks-report.html">Checks Report</a>
+        <a class="btn" href="stage-3a/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-3a-done</code> (automated complete; real-pen test pending)</dd>
+        <dt>Known limitations</dt>
+        <dd>8-bit sRGB blending only (no linear-light switch); three adjustment kinds only (Invert, HSL, Levels); brushes only add/remove paint (3B adds smudge/dynamics); no selections/transforms/fill (3C); PNG export only; touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/specs/stage-3a-compositing.md">Stage 3A: compositing</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/README.md">Part 3: a painter's depth</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/5-blend-modes-and-colour.md">5. Blend modes and colour</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/6-groups-clipping-and-masks.md">6. Groups, clipping and masks</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/7-adjustment-layers.md">7. Adjustment layers</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/painting-app-ui/layer-management.md">Layer management</a></li>
           </ul>
         </dd>
       </dl>

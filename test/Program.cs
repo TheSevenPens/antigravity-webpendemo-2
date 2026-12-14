@@ -32,6 +32,8 @@ internal static class Program
                 "long-undo-stage2" => await Stage2Tests.RunLongUndoStage2Async(repoRoot, args.Skip(1).ToArray()),
                 "perf-stage2" => await Stage2Tests.RunPerfStage2Async(repoRoot, args.Skip(1).ToArray()),
                 "pf8" => await Stage2Tests.RunPf8Async(repoRoot, args.Skip(1).ToArray()),
+                "cdp-stage3a" => await Stage3Tests.RunCdpStage3AAsync(repoRoot, args.Skip(1).ToArray()),
+                "perf-stage3a" => await Stage3Tests.RunPerfStage3AAsync(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };

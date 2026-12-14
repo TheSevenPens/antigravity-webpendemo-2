@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Stage 3A: Compositing — Checks Report</title>
+  <style>
+    :root { color-scheme: light; --bg: #f6f7f9; --card: #fff; --border: #d8dee6; --text: #1c2430; --muted: #556170; --ok-bg: #e7f6ec; --ok-fg: #146c36; --warn-bg: #fff5df; --warn-fg: #8a5600; --accent: #1d5fd6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    main { max-width: 1020px; margin: 0 auto; padding: 28px 20px 48px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; margin-right: 6px; }
+    .ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .warn { background: var(--warn-bg); color: var(--warn-fg); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    th { background: #f1f4f8; }
+    code { font-family: ui-monospace, Consolas, monospace; font-size: 0.86em; background: #eff3f8; padding: 1px 4px; border-radius: 3px; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Stage 3A: Compositing — Checks Report</h1>
+    <p><a href="../index.html">← Launcher</a> · <a href="index.html">Open Stage 3A App</a> · <a href="index.html?selftest">Run Self-Test</a> · <a href="perf-log.md">Performance Log</a></p>
+
+    <section class="card">
+      <h2>Status</h2>
+      <p>
+        <span class="badge ok">Script-Made Checks: 20/20 × 6 display scales PASS</span>
+        <span class="badge ok">Trusted CDP (Clipped Multiply in Group): 6/6 scales PASS</span>
+        <span class="badge ok">12-Layer GPU Cache Perf: 2/15 ops, 0/50 drops PASS</span>
+        <span class="badge ok">PF8 Big Brushes: 7/7 PASS</span>
+        <span class="badge ok">Fault Proofs (M24): 8/8 FAIL as expected</span>
+        <span class="badge ok">Stage 1 &amp; Stage 2 Regressions: PASS</span>
+        <span class="badge warn">Real-Pen Test: PENDING</span>
+      </p>
+      <p><strong>Checklist items verified (M40–M42):</strong></p>
+      <ul>
+        <li><strong>M40 (Live stroke in tree):</strong> PASS — <code>GM4</code> (all 9 tree placements, maxDiff <code>1/255</code>) &amp; <code>CF3A-2</code> (live vs committed screen canvas &le; <code>2/255</code>).</li>
+        <li><strong>M41 (Blend modes on straight colour with <code>(1−αb)</code>):</strong> PASS — <code>BM1–BM4</code>, <code>CF3A-1</code> (all 17 modes × 4 contexts), plus fault proofs <code>BM1</code>, <code>BM2</code>, <code>BM3</code>.</li>
+        <li><strong>M42 (Below-layer cache):</strong> PASS — <code>GM5</code>, <code>GM6</code> (8-bit cache &le; <code>1/255</code>), <code>Cache-12Layer</code> &amp; <code>perf-stage3a</code> (<code>2/15</code> ops/frame with HSL adjustment above active, <code>1/14</code> on top layer, <code>0/50</code> dropped frames).</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Known Limitations (Stage 3A)</h2>
+      <ul>
+        <li>Blending is in sRGB at 8 bits per channel with no linear-light switch: dark gradients through several blend modes can show banding.</li>
+        <li>Three adjustment kinds only (Invert, Hue/Saturation/Lightness, Levels).</li>
+        <li>Brushes only add or remove paint (smudge, dynamics, tips, stabiliser, symmetry in Stage 3B); no selections/transforms/fill yet (Stage 3C).</li>
+        <li>Work cannot be saved and reopened as a layered file; PNG export flattens the image. Touch is ignored.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

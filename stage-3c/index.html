@@ -135,7 +135,23 @@
     }
     .panel-section { border-bottom: 1px solid var(--border); padding-bottom: 9px; }
     .panel-section:last-child { border-bottom: none; padding-bottom: 0; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .panel-section.collapsed { padding-bottom: 5px; flex: 0 0 auto; }
+    .panel-section.collapsed .panel-header { margin-bottom: 0; }
+    .panel-section.collapsed .panel-body { display: none; }
+    .panel-section:last-child .panel-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .panel-section:last-child.collapsed .panel-body { display: none; }
     .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 4px; }
+    .panel-toggle {
+      display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 0; margin: 0;
+      background: transparent; border: none; border-radius: 4px; cursor: pointer; color: inherit;
+      font: inherit; text-align: left; user-select: none; -webkit-user-select: none;
+    }
+    .panel-toggle:hover .panel-title, .panel-toggle:hover .panel-chevron { color: var(--text); }
+    .panel-chevron {
+      display: inline-block; width: 11px; font-size: 11px; line-height: 1; color: var(--muted);
+      transition: transform 0.12s ease; text-align: center;
+    }
+    .panel-section.collapsed .panel-chevron { transform: rotate(-90deg); }
     .panel-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
     .icon-actions { display: flex; gap: 3px; flex-wrap: wrap; }
     .icon-actions button, .panel-btn {
@@ -185,7 +201,7 @@
 
     /* Stage 3A Layers Tree Panel */
     .layers-list {
-      display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 150px; max-height: 290px;
+      display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 140px;
       overflow-y: auto; padding-right: 2px;
     }
     .layer-row {
@@ -519,20 +535,31 @@
 
       <aside id="sidebar" class="sidebar">
         <!-- Unified Tools Selector -->
-        <section class="panel-section">
-          <div class="panel-header"><h2 class="panel-title">Tools</h2></div>
-          <div class="tools-selector" role="toolbar" aria-label="Tools selector">
-            <button type="button" class="tool-sel-btn active" data-tool-group="brush" data-cmd="tool.brush" data-tooltip-base="Brush tool"><span class="t-ico">✎</span><span>Brush</span></button>
-            <button type="button" class="tool-sel-btn" data-tool-group="select" data-cmd="tool.select" data-tooltip-base="Selection tools"><span class="t-ico">⬚</span><span>Select</span></button>
-            <button type="button" class="tool-sel-btn" data-tool-group="fill" data-cmd="tool.fill" data-tooltip-base="Fill Bucket"><span class="t-ico">🪣</span><span>Fill</span></button>
-            <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" data-cmd="tool.eyedropper" data-tooltip-base="Eyedropper"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 9.2 L16.0 5.0 A2.12 2.12 0 1 1 19.0 8.0 L14.8 11.8 Z" fill="currentColor"/><path d="M10.8 7.8 L16.2 13.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12.5 9.5 L5.5 16.5 L4.5 18.5 L3.5 20.5 L5.5 19.5 L7.5 18.5 L14.5 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Pick</span></button>
-            <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" data-cmd="transform.start" data-tooltip-base="Transform selection or layer"><span class="t-ico">⤢</span><span>Move</span></button>
+        <section class="panel-section" id="tools-section" data-panel-id="tools">
+          <div class="panel-header">
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="tools-body">
+              <span class="panel-chevron" aria-hidden="true">▾</span><span class="panel-title">Tools</span>
+            </button>
+          </div>
+          <div id="tools-body" class="panel-body">
+            <div class="tools-selector" role="toolbar" aria-label="Tools selector">
+              <button type="button" class="tool-sel-btn active" data-tool-group="brush" data-cmd="tool.brush" data-tooltip-base="Brush tool"><span class="t-ico">✎</span><span>Brush</span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="select" data-cmd="tool.select" data-tooltip-base="Selection tools"><span class="t-ico">⬚</span><span>Select</span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="fill" data-cmd="tool.fill" data-tooltip-base="Fill Bucket"><span class="t-ico">🪣</span><span>Fill</span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" data-cmd="tool.eyedropper" data-tooltip-base="Eyedropper"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 9.2 L16.0 5.0 A2.12 2.12 0 1 1 19.0 8.0 L14.8 11.8 Z" fill="currentColor"/><path d="M10.8 7.8 L16.2 13.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12.5 9.5 L5.5 16.5 L4.5 18.5 L3.5 20.5 L5.5 19.5 L7.5 18.5 L14.5 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Pick</span></button>
+              <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" data-cmd="transform.start" data-tooltip-base="Transform selection or layer"><span class="t-ico">⤢</span><span>Move</span></button>
+            </div>
           </div>
         </section>
 
         <!-- Contextual Tool Options (changes to match selected tool!) -->
-        <section class="panel-section" id="tool-options-section">
-          <div class="panel-header"><h2 id="tool-options-title" class="panel-title">Brush Options</h2></div>
+        <section class="panel-section" id="tool-options-section" data-panel-id="tool-options">
+          <div class="panel-header">
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="tool-options-body">
+              <span class="panel-chevron" aria-hidden="true">▾</span><span id="tool-options-title" class="panel-title">Brush Options</span>
+            </button>
+          </div>
+          <div id="tool-options-body" class="panel-body">
 
           <!-- Brush options -->
           <div id="opt-brush" class="opt-pane active">
@@ -658,36 +685,43 @@
               <button id="tr-cancel-btn" type="button" class="cancel-btn">Cancel (Esc)</button>
             </div>
           </div>
+          </div>
         </section>
 
-        <section class="panel-section">
+        <section class="panel-section" id="colour-section" data-panel-id="colour">
           <div class="panel-header">
-            <h2 class="panel-title">Colour</h2>
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="colour-body">
+              <span class="panel-chevron" aria-hidden="true">▾</span><span class="panel-title">Colour</span>
+            </button>
             <span class="oklch-badge" id="oklch-readout" title="OKLCH perceptual lightness">L 17%</span>
           </div>
-          <div class="colour-top-row">
-            <div class="fgbg-stack" title="Foreground / Background colour (press X to swap)">
-              <div id="bg-swatch" class="swatch-bg" title="Background colour (click to swap)"></div>
-              <div id="fg-swatch" class="swatch-fg" title="Foreground colour"></div>
+          <div id="colour-body" class="panel-body">
+            <div class="colour-top-row">
+              <div class="fgbg-stack" title="Foreground / Background colour (press X to swap)">
+                <div id="bg-swatch" class="swatch-bg" title="Background colour (click to swap)"></div>
+                <div id="fg-swatch" class="swatch-fg" title="Foreground colour"></div>
+              </div>
+              <button id="swap-colour-btn" type="button" class="panel-btn" title="Swap foreground and background (X)">⇄ X</button>
+              <input id="hex-input" type="text" class="colour-hex-input" value="#141a24" aria-label="Hex colour">
             </div>
-            <button id="swap-colour-btn" type="button" class="panel-btn" title="Swap foreground and background (X)">⇄ X</button>
-            <input id="hex-input" type="text" class="colour-hex-input" value="#141a24" aria-label="Hex colour">
+            <div class="hsv-picker-row">
+              <canvas id="sv-canvas" aria-label="Saturation and brightness square"></canvas>
+              <canvas id="hue-canvas" aria-label="Hue strip"></canvas>
+            </div>
+            <div class="rgb-row">
+              <label>R <input id="rgb-r-input" type="number" min="0" max="255" step="1" value="20"></label>
+              <label>G <input id="rgb-g-input" type="number" min="0" max="255" step="1" value="26"></label>
+              <label>B <input id="rgb-b-input" type="number" min="0" max="255" step="1" value="36"></label>
+            </div>
+            <div id="recent-colours" class="recent-row" aria-label="Recent colours"></div>
           </div>
-          <div class="hsv-picker-row">
-            <canvas id="sv-canvas" aria-label="Saturation and brightness square"></canvas>
-            <canvas id="hue-canvas" aria-label="Hue strip"></canvas>
-          </div>
-          <div class="rgb-row">
-            <label>R <input id="rgb-r-input" type="number" min="0" max="255" step="1" value="20"></label>
-            <label>G <input id="rgb-g-input" type="number" min="0" max="255" step="1" value="26"></label>
-            <label>B <input id="rgb-b-input" type="number" min="0" max="255" step="1" value="36"></label>
-          </div>
-          <div id="recent-colours" class="recent-row" aria-label="Recent colours"></div>
         </section>
 
-        <section class="panel-section">
+        <section class="panel-section" id="layers-section" data-panel-id="layers">
           <div class="panel-header">
-            <h2 class="panel-title">Layers</h2>
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="layers-body">
+              <span class="panel-chevron" aria-hidden="true">▾</span><span class="panel-title">Layers</span>
+            </button>
             <div class="icon-actions">
               <button id="layer-add-btn" type="button" title="New layer above current" aria-label="New layer">+</button>
               <button id="layer-group-btn" type="button" title="New isolated group containing selected layer" aria-label="New group">📁</button>
@@ -705,6 +739,7 @@
               <button id="layer-del-btn" type="button" title="Delete selected layer or group" aria-label="Delete">🗑</button>
             </div>
           </div>
+          <div id="layers-body" class="panel-body">
 
           <div id="layers-list" class="layers-list" role="listbox" aria-label="Layers tree"></div>
 
@@ -741,6 +776,7 @@
             </div>
 
             <div id="adj-inspector" aria-label="Adjustment settings"></div>
+          </div>
           </div>
         </section>
       </aside>

@@ -1665,6 +1665,24 @@
   editCopyBtn.addEventListener('click', doCopy);
   editPasteBtn.addEventListener('click', doPaste);
 
+  // ==================== COLLAPSIBLE SIDEBAR PANELS ====================
+  function setSidebarPanelCollapsed(panelId, collapsed) {
+    const sec = document.querySelector(`#sidebar .panel-section[data-panel-id="${panelId}"]`);
+    if (!sec) return;
+    sec.classList.toggle('collapsed', Boolean(collapsed));
+    const btn = sec.querySelector('.panel-toggle');
+    if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    if (!collapsed && panelId === 'colour') syncColourUI();
+  }
+  document.querySelectorAll('#sidebar .panel-section[data-panel-id]').forEach(sec => {
+    const btn = sec.querySelector('.panel-toggle');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      const id = sec.getAttribute('data-panel-id');
+      setSidebarPanelCollapsed(id, !sec.classList.contains('collapsed'));
+    });
+  });
+
   // Transform controls
   function syncTransformBar() {
     if (!transform.active) return;
@@ -1685,6 +1703,7 @@
     const r = transform.begin(doc, history, selection);
     if (!r.ok) { showNotice(r.reason); return false; }
     activeTool = 'transform';
+    setSidebarPanelCollapsed('tool-options', false);
     flushDirtyDocument();
     syncToolOptionsUI();
     drawPersistentOverlay();

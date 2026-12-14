@@ -423,8 +423,30 @@
 
         const ok = selTitle === 'Select Options' && selPaneOpen && brushPaneOpen && rememberedLasso
           && fillPaneOpen && pickPaneOpen && pickedGreen && trPaneOpen;
-        check('UI-3C-3', 'Tools selector & contextual Tool Options (Select memory, Fill, direct pen Eyedropper, sidebar Transform)',
-          ok, `sel=${selPaneOpen}(lassoMem=${rememberedLasso}), fill=${fillPaneOpen}, pick=${pickPaneOpen}(rgb=${picked.r},${picked.g},${picked.b}), trInSidebar=${trPaneOpen}`);
+        // Collapsible sidebar sections (Tool Options, Colour, Layers) toggle cleanly without interfering with header actions
+        const toSec = document.getElementById('tool-options-section');
+        const colSec = document.getElementById('colour-section');
+        const laySec = document.getElementById('layers-section');
+        toSec.querySelector('.panel-toggle').click();
+        colSec.querySelector('.panel-toggle').click();
+        laySec.querySelector('.panel-toggle').click();
+        const collapsedAll = toSec.classList.contains('collapsed')
+          && colSec.classList.contains('collapsed')
+          && laySec.classList.contains('collapsed')
+          && document.getElementById('colour-body').getBoundingClientRect().height === 0
+          && document.getElementById('layers-body').getBoundingClientRect().height === 0;
+        // Transform auto-expands Tool Options if collapsed; re-expand Colour & Layers cleanly
+        app.startTransform();
+        const autoExpandedOnTr = !toSec.classList.contains('collapsed');
+        app.cancelTransform();
+        colSec.querySelector('.panel-toggle').click();
+        laySec.querySelector('.panel-toggle').click();
+        const reExpandedAll = !colSec.classList.contains('collapsed')
+          && !laySec.classList.contains('collapsed')
+          && document.getElementById('colour-body').getBoundingClientRect().height > 50;
+        check('UI-3C-3', 'Tools selector, contextual Tool Options (Select memory, Fill, direct pen Eyedropper, sidebar Transform), and collapsible panels',
+          ok && collapsedAll && autoExpandedOnTr && reExpandedAll,
+          `sel=${selPaneOpen}(lassoMem=${rememberedLasso}), fill=${fillPaneOpen}, pick=${pickPaneOpen}(rgb=${picked.r},${picked.g},${picked.b}), trInSidebar=${trPaneOpen}, collapse=${collapsedAll}/${autoExpandedOnTr}/${reExpandedAll}`);
       }
       {
         // UI-3C-4: Central HotkeyRegistry (0 conflicts, real conflict detection, DOM menu/tooltip sync, Help -> Keyboard Shortcuts dialog & search filter)

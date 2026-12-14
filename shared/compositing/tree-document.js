@@ -484,7 +484,7 @@
     }
   };
 
-  CompositingDocument.prototype.stampMaskRound = function (cx, cy, radius, dabAlpha, hardness) {
+  CompositingDocument.prototype.stampMaskRound = function (cx, cy, radius, dabAlpha, hardness, texOpts) {
     if (radius <= 0 || dabAlpha <= 0) return null;
     const hard = hardness === undefined ? 1 : clamp01(hardness);
     const outer = radius + 0.5;
@@ -499,6 +499,12 @@
     const w = this.width;
     const outerSq = outer * outer;
     const isFlow = this.strokeBlend === 'flow';
+    const tex = texOpts && texOpts.texture && texOpts.texture.lut && texOpts.texStrength > 0 ? texOpts.texture : null;
+    const texLut = tex ? tex.lut : null;
+    const texStr = tex ? clamp01(texOpts.texStrength) : 0;
+    const texBase = 1 - texStr;
+    const texInvScale = tex && texOpts.texScale > 0 ? (1 / texOpts.texScale) : 1;
+    const texMask = tex ? tex.mask : 255;
 
     if (hard >= 0.999) {
       const inner = radius - 0.5;
@@ -507,6 +513,7 @@
         const dy = (py + 0.5) - cy;
         const dySq = dy * dy;
         const rowBase = py * w;
+        const texRow = texLut ? ((Math.floor(py * texInvScale) & texMask) << 8) : 0;
         for (let px = minX; px < maxX; px++) {
           const dx = (px + 0.5) - cx;
           const distSq = dx * dx + dySq;
@@ -514,7 +521,8 @@
           const idx = rowBase + px;
           const sMul = sel ? sel[idx] / 255 : 1;
           if (sMul === 0) continue;
-          const cov = distSq <= innerSq ? 1 : clamp01(outer - Math.sqrt(distSq));
+          let cov = distSq <= innerSq ? 1 : clamp01(outer - Math.sqrt(distSq));
+          if (texLut) cov *= (texBase + texStr * texLut[texRow | (Math.floor(px * texInvScale) & texMask)]);
           const c = cov * dabAlpha * sMul;
           if (c <= 0) continue;
           if (isFlow) mask[idx] = mask[idx] + c * (1 - mask[idx]);
@@ -529,6 +537,7 @@
         const dy = (py + 0.5) - cy;
         const dySq = dy * dy;
         const rowBase = py * w;
+        const texRow = texLut ? ((Math.floor(py * texInvScale) & texMask) << 8) : 0;
         for (let px = minX; px < maxX; px++) {
           const dx = (px + 0.5) - cx;
           const distSq = dx * dx + dySq;
@@ -542,6 +551,7 @@
             const tc = clamp01((outer - Math.sqrt(distSq)) * invSpan);
             cov = tc * tc * (3 - 2 * tc);
           }
+          if (texLut) cov *= (texBase + texStr * texLut[texRow | (Math.floor(px * texInvScale) & texMask)]);
           const c = cov * dabAlpha * sMul;
           if (c <= 0) continue;
           if (isFlow) mask[idx] = mask[idx] + c * (1 - mask[idx]);
@@ -636,6 +646,104 @@
     const rect = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
     this.markStrokeTiles(rect);
     return rect;
+  };
+
+  // Backward-sampled bilinear image tip stamp (9-dynamics-tips-and-textures.md, DY3, SY1/M45).
+  // Supports arbitrary rotation (angleRad), mirror reflection (flipX/flipY), document-fixed texture LUT, and selection mask.
+  CompositingDocument.prototype.stampMaskTip = function (cx, cy, radius, angleRad, dabAlpha, tipObj, opts) {
+    if (radius <= 0 || dabAlpha <= 0 || !tipObj || !tipObj.data) return null;
+    const o = opts || {};
+    const cosA = Math.cos(angleRad || 0);
+    const sinA = Math.sin(angleRad || 0);
+    const invR = 1 / radius;
+    const halfExt = radius * (Math.abs(cosA) + Math.abs(sinA)) + 1;
+    const minX = Math.max(0, Math.floor(cx - halfExt));
+    const minY = Math.max(0, Math.floor(cy - halfExt));
+    const maxX = Math.min(this.width, Math.ceil(cx + halfExt));
+    const maxY = Math.min(this.height, Math.ceil(cy + halfExt));
+    if (maxX <= minX || maxY <= minY) return null;
+
+    const flipX = o.flipX ? -1 : 1;
+    const flipY = o.flipY ? -1 : 1;
+    const duDx = cosA * invR * flipX;
+    const dvDx = -sinA * invR * flipY;
+    const duDy = sinA * invR * flipX;
+    const dvDy = cosA * invR * flipY;
+
+    const tipSize = tipObj.size;
+    const sm1 = tipSize - 1;
+    const halfSm1 = sm1 * 0.5;
+    const tipData = tipObj.data;
+
+    const tex = o.texture && o.texture.lut && o.texStrength > 0 ? o.texture : null;
+    const texLut = tex ? tex.lut : null;
+    const texStr = tex ? clamp01(o.texStrength) : 0;
+    const texBase = 1 - texStr;
+    const texInvScale = tex && o.texScale > 0 ? (1 / o.texScale) : 1;
+    const texMask = tex ? tex.mask : 255;
+
+    const mask = this.strokeMask;
+    const sel = this.selectionMask && this.selectionMask.enabled ? this.selectionMask.data : null;
+    const w = this.width;
+    const isFlow = this.strokeBlend === 'flow';
+
+    for (let py = minY; py < maxY; py++) {
+      const dy = (py + 0.5) - cy;
+      const dx0 = (minX + 0.5) - cx;
+      let u = dx0 * duDx + dy * duDy;
+      let v = dx0 * dvDx + dy * dvDy;
+      const rowBase = py * w;
+      const texRow = texLut ? ((Math.floor(py * texInvScale) & texMask) << 8) : 0;
+
+      for (let px = minX; px < maxX; px++, u += duDx, v += dvDx) {
+        if (u < -1 || u > 1 || v < -1 || v > 1) continue;
+        const idx = rowBase + px;
+        const sMul = sel ? sel[idx] / 255 : 1;
+        if (sMul === 0) continue;
+
+        const fx = (u + 1) * halfSm1;
+        const fy = (v + 1) * halfSm1;
+        const x0 = fx | 0;
+        const y0 = fy | 0;
+        const x1 = x0 < sm1 ? x0 + 1 : sm1;
+        const y1 = y0 < sm1 ? y0 + 1 : sm1;
+        const tx = fx - x0;
+        const ty = fy - y0;
+        const r0 = y0 * tipSize;
+        const r1 = y1 * tipSize;
+        const top = tipData[r0 + x0] + (tipData[r0 + x1] - tipData[r0 + x0]) * tx;
+        const bot = tipData[r1 + x0] + (tipData[r1 + x1] - tipData[r1 + x0]) * tx;
+        let cov = top + (bot - top) * ty;
+        if (cov <= 0) continue;
+        if (texLut) {
+          const tVal = texLut[texRow | (Math.floor(px * texInvScale) & texMask)];
+          cov *= (texBase + texStr * tVal);
+        }
+        const c = cov * dabAlpha * sMul;
+        if (c <= 0) continue;
+        if (isFlow) mask[idx] = mask[idx] + c * (1 - mask[idx]);
+        else if (c > mask[idx]) mask[idx] = c;
+      }
+    }
+    const rect = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    this.markStrokeTiles(rect);
+    return rect;
+  };
+
+  // Clear only a bounded rect of the active strokeMask (used for fast tail-only end-taper redraw!)
+  CompositingDocument.prototype.clearStrokeRect = function (rect, markDirty) {
+    if (!rect || rect.w <= 0 || rect.h <= 0) return;
+    const x0 = Math.max(0, Math.floor(rect.x));
+    const y0 = Math.max(0, Math.floor(rect.y));
+    const x1 = Math.min(this.width, Math.ceil(rect.x + rect.w));
+    const y1 = Math.min(this.height, Math.ceil(rect.y + rect.h));
+    if (x1 <= x0 || y1 <= y0) return;
+    const mask = this.strokeMask;
+    const w = this.width;
+    for (let y = y0; y < y1; y++) {
+      mask.fill(0, y * w + x0, y * w + x1);
+    }
+    if (markDirty) this.markDirty({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   };
 
   CompositingDocument.prototype.clearStrokeMask = function (markDirty) {

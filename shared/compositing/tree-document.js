@@ -2023,7 +2023,7 @@
     return { ok: true, stroke, dirtyRect };
   };
 
-  CompositingHistory.prototype.replaceVectorStrokes = function (nodeId, newStrokes, explicitDirtyRect) {
+  CompositingHistory.prototype.replaceVectorStrokes = function (nodeId, newStrokes, explicitDirtyRect, skipRerender) {
     const doc = this.doc;
     const node = doc.getLayerById(nodeId || doc.activeLayerId);
     if (!node || !node.isVector || node.newerEngineLocked) return { ok: false, reason: 'Invalid vector layer' };
@@ -2033,7 +2033,7 @@
       ? clampRect(explicitDirtyRect, doc.width, doc.height)
       : computeVectorDiffDirtyRect(prevStrokes, nextStrokes, doc.width, doc.height);
     node.strokes = nextStrokes;
-    if (ns.vectorRenderer && dirtyRect) {
+    if (!skipRerender && ns.vectorRenderer && dirtyRect) {
       ns.vectorRenderer.rerenderVectorLayerRegion(node, dirtyRect, doc);
     }
     this.push({

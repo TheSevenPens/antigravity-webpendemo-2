@@ -1065,6 +1065,46 @@
         check('VE10', 'Thick stroke trimmed at thin self-intersection is flush (zero bump, + fault proof)', pass,
           `hasEndClip=${Boolean(trimmed && trimmed.endClip)}, maxRightA=${maxRightProtrudeA}, keptSide=(${leftTopA},${leftMidA},${leftBotA}), thinLeg=(${thinTopA},${thinBotA}) | faultBumpA=${faultBumpA}`);
       }
+
+      // ==================== PERF-VE-SWIPE: 120-sample eraser swipe only re-renders ONCE when span changes ====================
+      {
+        const thickBrush = Object.assign({}, baseBrush, {
+          size: 140, spacing: 0.15, minWidth: 1.5, hardness: 1.0,
+          dynamics: [{ input: 'pressure', setting: 'size', enabled: true, curve: { low: 0, high: 1, bend: 0 } }]
+        });
+        const loop = VB.createVectorStroke({
+          brush: thickBrush, seed: 1111, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: 220, y: 30,  inX: 220, inY: 30,  outX: 220, outY: 110, corner: true,  pressure: 0.1 },
+            { x: 220, y: 280, inX: 220, inY: 200, outX: 220, outY: 340, corner: false, pressure: 0.1 },
+            { x: 90,  y: 260, inX: 150, inY: 340, outX: 50,  outY: 200, corner: false, pressure: 0.5 },
+            { x: 110, y: 150, inX: 60,  inY: 150, outX: 160, outY: 150, corner: false, pressure: 0.9 },
+            { x: 350, y: 150, inX: 270, inY: 150, outX: 350, outY: 150, corner: true,  pressure: 0.9 }
+          ]
+        });
+        const doc = new C.CompositingDocument(400, 360, { initialLayers: 0 });
+        const hist = new C.CompositingHistory(doc);
+        const vl = C.createVectorLayerNode(400, 360, 'SwipePerf');
+        vl.strokes = [loop];
+        doc.rootChildren.push(vl);
+        VR.rerenderVectorLayerFull(vl, doc);
+        doc.consumeDirtyRegion();
+
+        const sess = new VE.VectorEraserSession({ doc, layer: vl, mode: 'intersection', scope: 'current', radius: 14 });
+        const t0 = performance.now();
+        // 120 dense coalesced pen samples sweeping across the tail and staying inside the stroke's bbox
+        for (let k = 0; k < 120; k++) {
+          sess.addPoint(270 + k * 0.6, 130 + k * 0.4);
+        }
+        const tSwipeMs = performance.now() - t0;
+        const tCommit0 = performance.now();
+        sess.commit(hist);
+        const tCommitMs = performance.now() - tCommit0;
+
+        const pass = sess.anyChanged && sess.rerenderCount === 1 && tSwipeMs < 80 && tCommitMs < 15 && vl.strokes.length === 1;
+        check('PERF-VE-SWIPE', '120-sample intersection eraser swipe re-renders exactly once (zero redundant re-renders)', pass,
+          `rerenders=${sess.rerenderCount}, swipeMs=${tSwipeMs.toFixed(2)}ms, commitMs=${tCommitMs.toFixed(2)}ms`);
+      }
     }
 
     const passed = results.filter(r => r.pass).length;

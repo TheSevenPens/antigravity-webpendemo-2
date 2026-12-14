@@ -3745,8 +3745,7 @@
       }
     } else if (activeVecEraser) {
       activeVecEraser.addPoint(s.x, s.y);
-      flushDirtyDocument();
-      drawPersistentOverlay();
+      // Let rafTick flush viewCanvas + overlayCanvas together once per vsync instead of per coalesced sample!
     } else if (engine.active) {
       const pt = engine.move(s);
       if (pt) { lastLiveRawP = pt.smoothedPressure; lastLiveCurvedP = pt.curvedPressure; }

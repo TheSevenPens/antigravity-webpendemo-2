@@ -788,6 +788,8 @@
       ? opts.scopeStrokes.slice()
       : collectScopeStrokes(this.doc, this.layer, this.scope);
     this.crossingCache = new Map();
+    this.interStateById = new Map();       // incremental per-span erased mask for 'intersection' mode
+    this.touchedSigById = new Map();       // signature of surviving intervals for 'touched' mode
     this.swipePts = [];
     this.swipeBbox = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
     this.prevResultById = new Map(); // snapshotStroke.id -> pieces[]
@@ -797,6 +799,102 @@
     this.anyChanged = false;
     this.totalDirtyBbox = null;
     this.currentStrokes = this.snapshotStrokes.slice();
+    this.rerenderCount = 0;
+  }
+
+  function buildIntersectionState(st, scopeStrokes, crossingCache) {
+    let cutEntries = crossingCache ? crossingCache.get(st.id) : null;
+    if (!cutEntries) {
+      cutEntries = computeStrokeCrossingEntries(st, scopeStrokes);
+      if (crossingCache) crossingCache.set(st.id, cutEntries);
+    }
+    const segCount = VB.getSegmentCount(st);
+    const closed = Boolean(st.closed);
+    const lone = (!closed && cutEntries.length === 0) || (closed && cutEntries.length < 2);
+    const atomicSpans = [];
+    if (lone) {
+      atomicSpans.push([0, segCount]);
+    } else if (!closed) {
+      const bounds = [0].concat(cutEntries.map(e => e.s), [segCount]);
+      for (let i = 0; i < bounds.length - 1; i++) {
+        if (bounds[i + 1] - bounds[i] > 1e-6) atomicSpans.push([bounds[i], bounds[i + 1]]);
+      }
+    } else {
+      const cuts = cutEntries.map(e => e.s);
+      for (let i = 0; i < cuts.length; i++) {
+        const a = cuts[i];
+        const b = (i + 1 < cuts.length) ? cuts[i + 1] : (cuts[0] + segCount);
+        if (b - a > 1e-6) atomicSpans.push([a, b]);
+      }
+    }
+    return { cutEntries, segCount, closed, lone, atomicSpans, erased: new Uint8Array(atomicSpans.length) };
+  }
+
+  function buildPiecesFromIntersectionState(st, state) {
+    if (state.lone) return [];
+    const surviving = [];
+    for (let i = 0; i < state.atomicSpans.length; i++) {
+      if (!state.erased[i]) surviving.push(state.atomicSpans[i]);
+    }
+    if (surviving.length === 0) return [];
+
+    const segCount = state.segCount;
+    const cutEntries = state.cutEntries;
+    function findCutInfo(targetS) {
+      const normS = state.closed ? (((targetS % segCount) + segCount) % segCount) : targetS;
+      for (let i = 0; i < cutEntries.length; i++) {
+        const d = Math.abs(cutEntries[i].s - normS);
+        if (d <= 1e-3 || (state.closed && Math.abs(d - segCount) <= 1e-3)) {
+          return cutEntries[i].crossInfo;
+        }
+      }
+      return null;
+    }
+
+    const merged = [];
+    for (let i = 0; i < surviving.length; i++) {
+      if (merged.length > 0 && Math.abs(merged[merged.length - 1][1] - surviving[i][0]) <= 1e-4) {
+        merged[merged.length - 1][1] = surviving[i][1];
+      } else {
+        merged.push([surviving[i][0], surviving[i][1]]);
+      }
+    }
+    if (state.closed && merged.length >= 2) {
+      const first = merged[0], last = merged[merged.length - 1];
+      if (Math.abs((last[1] - segCount) - first[0]) <= 1e-4) {
+        last[1] = first[1] + segCount;
+        merged.shift();
+      }
+    }
+
+    const pieces = [];
+    for (let i = 0; i < merged.length; i++) {
+      const sA = merged[i][0], sB = merged[i][1];
+      const p = VB.sliceStroke(st, sA, sB);
+      if (p && VB.strokeArcLength(p) >= MIN_PIECE_LEN_PX) {
+        if (state.closed || sA > 1e-4) {
+          const clipA = buildEndClipForCrossing(p, true, findCutInfo(sA));
+          if (clipA) p.startClip = clipA;
+        }
+        if (state.closed || sB < segCount - 1e-4) {
+          const clipB = buildEndClipForCrossing(p, false, findCutInfo(sB));
+          if (clipB) p.endClip = clipB;
+        }
+        pieces.push(p);
+      }
+    }
+    return pieces;
+  }
+
+  function piecesSignature(pieces) {
+    if (!pieces || pieces.length === 0) return '0';
+    let sig = String(pieces.length);
+    for (let i = 0; i < pieces.length; i++) {
+      const a = pieces[i].anchors;
+      const first = a[0], last = a[a.length - 1];
+      sig += '|' + first.x.toFixed(3) + ',' + first.y.toFixed(3) + ':' + last.x.toFixed(3) + ',' + last.y.toFixed(3) + ':' + a.length;
+    }
+    return sig;
   }
 
   VectorEraserSession.prototype.addPoint = function (x, y) {
@@ -809,7 +907,8 @@
     if (x > this.swipeBbox.maxX) this.swipeBbox.maxX = x;
     if (y > this.swipeBbox.maxY) this.swipeBbox.maxY = y;
 
-    // Incremental segment bbox: only strokes near the newly added segment can change their state on this move!
+    // Incremental segment: only test the NEW swipe segment [prevPt, pt] against surviving spans!
+    const segPts = prevPt ? [prevPt, pt] : [pt];
     const segBbox = prevPt
       ? { minX: Math.min(prevPt.x, x), minY: Math.min(prevPt.y, y), maxX: Math.max(prevPt.x, x), maxY: Math.max(prevPt.y, y) }
       : { minX: x, minY: y, maxX: x, maxY: y };
@@ -821,24 +920,60 @@
 
     for (let i = 0; i < this.snapshotStrokes.length; i++) {
       const st = this.snapshotStrokes[i];
-      if (!st._curveBbox) VB.computeStrokeBboxes(st);
       const prevPieces = this.prevResultById.get(st.id);
 
-      // Fast reject: if stroke curve bbox doesn't overlap the NEW swipe segment, its result cannot change on this frame!
+      // Fast reject 1: stroke already completely erased during this swipe!
+      if (!prevPieces || prevPieces.length === 0) continue;
+
+      if (!st._curveBbox) VB.computeStrokeBboxes(st);
+      // Fast reject 2: stroke curve bbox doesn't overlap the NEW swipe segment
       if (!bboxesOverlap(st._curveBbox, segBbox, pad)) {
         for (let k = 0; k < prevPieces.length; k++) nextStrokes.push(prevPieces[k]);
         continue;
       }
 
-      // Evaluate this snapshot stroke against the WHOLE swipe path so far (order-independent VE6!)
-      const res = eraseOneStrokeFromSnapshot(st, this.scopeStrokes, this.swipePts, this.swipeBbox, this.mode, this.radius, this.crossingCache);
-      const newPieces = res.pieces;
+      let newPieces = prevPieces;
+      let diffFromPrev = false;
 
-      // Did this stroke's pieces change relative to previous frame?
-      let diffFromPrev = (newPieces.length !== prevPieces.length);
-      if (!diffFromPrev) {
-        for (let k = 0; k < newPieces.length; k++) {
-          if (newPieces[k] !== prevPieces[k]) { diffFromPrev = true; break; }
+      if (this.mode === 'whole') {
+        if (isStrokeTouched(st, segPts, segBbox, this.radius)) {
+          newPieces = [];
+          diffFromPrev = true;
+        }
+      } else if (this.mode === 'intersection') {
+        let state = this.interStateById.get(st.id);
+        if (!state) {
+          state = buildIntersectionState(st, this.scopeStrokes, this.crossingCache);
+          this.interStateById.set(st.id, state);
+        }
+        let newlyErased = false;
+        for (let m = 0; m < state.atomicSpans.length; m++) {
+          if (state.erased[m]) continue;
+          const a = state.atomicSpans[m][0], b = state.atomicSpans[m][1];
+          const eps = state.lone ? 0 : Math.min(1e-4, (b - a) * 0.05);
+          if (segmentSpanTouchedBySwipe(st, a + eps, b - eps, segPts, segBbox, this.radius)) {
+            state.erased[m] = 1;
+            newlyErased = true;
+            if (state.lone) break;
+          }
+        }
+        if (newlyErased) {
+          newPieces = buildPiecesFromIntersectionState(st, state);
+          diffFromPrev = true;
+        }
+      } else {
+        // mode === 'touched': only re-evaluate if the NEW swipe segment touches st!
+        if (isStrokeTouched(st, segPts, segBbox, this.radius)) {
+          const res = eraseOneStrokeFromSnapshot(st, this.scopeStrokes, this.swipePts, this.swipeBbox, this.mode, this.radius, this.crossingCache);
+          if (res.changed) {
+            const sig = piecesSignature(res.pieces);
+            const prevSig = this.touchedSigById.get(st.id);
+            if (sig !== prevSig) {
+              this.touchedSigById.set(st.id, sig);
+              newPieces = res.pieces;
+              diffFromPrev = true;
+            }
+          }
         }
       }
 
@@ -861,7 +996,10 @@
       if (VR && stepDirtyBbox) {
         this.totalDirtyBbox = VR.unionBboxes(this.totalDirtyBbox, stepDirtyBbox);
         const rect = VR.bboxToRect(stepDirtyBbox);
-        if (rect) VR.rerenderVectorLayerRegion(this.layer, rect, this.doc);
+        if (rect) {
+          this.rerenderCount++;
+          VR.rerenderVectorLayerRegion(this.layer, rect, this.doc);
+        }
       }
     }
     return { changed: stepChanged, dirtyBbox: stepDirtyBbox };
@@ -871,10 +1009,11 @@
     if (!this.anyChanged) return { ok: true, changed: false };
     const dirtyRect = (VR && this.totalDirtyBbox) ? VR.bboxToRect(this.totalDirtyBbox) : null;
     if (history && this.layer) {
-      // Restore snapshot briefly so replaceVectorStrokes records snapshot -> currentStrokes as ONE undo step
+      // Restore snapshot briefly so replaceVectorStrokes records snapshot -> currentStrokes as ONE undo step.
+      // Pass skipRerender=true because addPoint already rendered the exact final pixels into this.layer.pixels!
       const finalStrokes = this.currentStrokes.slice();
       this.layer.strokes = this.snapshotStrokes.slice();
-      return history.replaceVectorStrokes(this.layer.id, finalStrokes, dirtyRect);
+      return history.replaceVectorStrokes(this.layer.id, finalStrokes, dirtyRect, true);
     }
     return { ok: true, changed: true, dirtyRect };
   };

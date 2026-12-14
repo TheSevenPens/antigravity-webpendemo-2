@@ -56,7 +56,7 @@
   };
 
   const KNOWN_PW_ATTRS = new Set([
-    'version', 'type', 'pixels', 'pixels-x', 'pixels-y', 'src-crc',
+    'version', 'type', 'data', 'reference', 'pixels', 'pixels-x', 'pixels-y', 'src-crc',
     'mask', 'mask-enabled', 'clip', 'visible', 'blend', 'adjust',
     'color', 'locked', 'alpha-lock', 'collapsed'
   ]);
@@ -609,6 +609,73 @@
           continue;
         }
 
+        // Native vector layer (Stage 5A+): pw:type="vector", pw:data="data/vector-N.json", src="data/layer-M.png", pw:src-crc (Page 15 & 17!)
+        if (node.isVector && ns.vectorBezier) {
+          const modeInfo = MODE_TO_ORA[node.blendMode || 'normal'] || MODE_TO_ORA.normal;
+          const hasActiveMask = Boolean(node.mask && node.mask.enabled);
+          const isClipped = Boolean(node.clipped);
+          const needsFallback = hasActiveMask || isClipped;
+          const baseNode = isClipped ? baseForIndex[i] : null;
+          const baseHidden = isClipped ? baseHiddenForIndex[i] : false;
+
+          let srcEnc;
+          let oraVis = node.visible ? 'visible' : 'hidden';
+          let pwVis = null;
+          if (needsFallback) {
+            if (isClipped && baseHidden) {
+              oraVis = 'hidden';
+              pwVis = node.visible ? 'visible' : 'hidden';
+            }
+            const layerEnc = await getEncodedLayer(node);
+            const sharedBox = { x: layerEnc.x, y: layerEnc.y, w: layerEnc.w, h: layerEnc.h, empty: layerEnc.empty };
+            srcEnc = await getEncodedFallback(node, baseNode, isClipped && !baseHidden, sharedBox);
+          } else {
+            srcEnc = await getEncodedLayer(node);
+          }
+
+          const srcPath = nextDataName('layer', 'png');
+          const srcCrc = crc32Hex(srcEnc.png);
+          dataEntries.push({ name: srcPath, data: srcEnc.png });
+
+          const vecPath = nextDataName('vector', 'json');
+          const vecJsonBytes = textEncoder.encode(ns.vectorBezier.serializeVectorData(node.strokes || []));
+          dataEntries.push({ name: vecPath, data: vecJsonBytes });
+
+          const attrs = [
+            `name="${escapeXmlAttr(node.name)}"`,
+            `visibility="${oraVis}"`,
+            `opacity="${formatNum(node.opacity)}"`,
+            `composite-op="${modeInfo.op}"`,
+            `x="${srcEnc.x}"`,
+            `y="${srcEnc.y}"`,
+            `src="${srcPath}"`,
+            `pw:type="vector"`,
+            `pw:data="${vecPath}"`,
+            `pw:src-crc="${srcCrc}"`
+          ];
+          if (modeInfo.pw) attrs.push(`pw:blend="${modeInfo.pw}"`);
+          if (isClipped) attrs.push('pw:clip="true"');
+          if (pwVis !== null) attrs.push(`pw:visible="${pwVis}"`);
+          if (node.locked) attrs.push('pw:locked="true"');
+          if (node.alphaLock) attrs.push('pw:alpha-lock="true"');
+          if (node.reference) attrs.push('pw:reference="true"');
+          if (node.mask) {
+            const maskPath = nextDataName('mask', 'png');
+            const maskPng = await getEncodedMask(node);
+            dataEntries.push({ name: maskPath, data: maskPng });
+            attrs.push(`pw:mask="${maskPath}"`);
+            if (!node.mask.enabled) attrs.push('pw:mask-enabled="false"');
+          }
+          if (node.unknownPwAttrs) {
+            for (let u = 0; u < node.unknownPwAttrs.length; u++) {
+              attrs.push(`pw:${node.unknownPwAttrs[u].local}="${escapeXmlAttr(node.unknownPwAttrs[u].value)}"`);
+            }
+          }
+          xmlLines.push(`${pad}<layer ${attrs.join(' ')}/>`);
+          tickProgress();
+          continue;
+        }
+
         // Standard paint layer
         const modeInfo = MODE_TO_ORA[node.blendMode || 'normal'] || MODE_TO_ORA.normal;
         const hasActiveMask = Boolean(node.mask && node.mask.enabled);
@@ -660,6 +727,7 @@
         if (pwVis !== null) attrs.push(`pw:visible="${pwVis}"`);
         if (node.locked) attrs.push('pw:locked="true"');
         if (node.alphaLock) attrs.push('pw:alpha-lock="true"');
+        if (node.reference) attrs.push('pw:reference="true"');
         if (node.mask) {
           const maskPath = nextDataName('mask', 'png');
           const maskPng = await getEncodedMask(node);
@@ -953,6 +1021,67 @@
             continue;
           }
 
+          // 2b. Native vector layer (when Stage 5 vector engine is loaded!)
+          if (pwType === 'vector' && ns.vectorBezier && ns.vectorRenderer) {
+            const dataPath = getAttrNS(child, PW_NS, 'data');
+            if (!dataPath) throw new Error(`Damaged OpenRaster file: vector layer "${name}" is missing "pw:data".`);
+            const dataEntry = await requireEntry(dataPath);
+            let vecJsonStr;
+            try {
+              vecJsonStr = textDecoder.decode(dataEntry.data);
+            } catch (_) {
+              throw new Error(`Damaged OpenRaster file: vector data "${dataPath}" is not valid UTF-8.`);
+            }
+            const parsedVec = ns.vectorBezier.deserializeVectorData(vecJsonStr);
+
+            const dec = await Png.decodePng(srcEntry.data);
+            const ox = parseInt(getAttr(child, 'x'), 10) || 0;
+            const oy = parseInt(getAttr(child, 'y'), 10) || 0;
+            const srcPremul = blitStraightToPremulCanvas(dec, ox, oy, docW, docH, name);
+
+            const lay = C.createVectorLayerNode(docW, docH, name);
+            lay.parentId = parentId;
+            lay.strokes = parsedVec.strokes;
+            const pwVis = getAttrNS(child, PW_NS, 'visible');
+            lay.visible = pwVis !== null ? (pwVis !== 'hidden') : (getAttr(child, 'visibility') !== 'hidden');
+            const opVal = parseFloat(getAttr(child, 'opacity'));
+            lay.opacity = Number.isFinite(opVal) ? Math.max(0, Math.min(1, opVal)) : 1;
+            lay.blendMode = resolveBlendMode(child, name);
+            lay.clipped = getAttrNS(child, PW_NS, 'clip') === 'true';
+            lay.locked = getAttrNS(child, PW_NS, 'locked') === 'true';
+            lay.alphaLock = getAttrNS(child, PW_NS, 'alpha-lock') === 'true';
+            lay.reference = getAttrNS(child, PW_NS, 'reference') === 'true';
+            lay.mask = await loadMaskIfPresent(child);
+            lay.unknownPwAttrs = captureUnknownPwAttrs(child);
+
+            if (parsedVec.hasNewerEngine) {
+              // VS5: Stroke from a newer engine -> DO NOT re-render with wrong rules; keep saved picture locked!
+              lay.pixels.set(srcPremul);
+              lay.locked = true;
+              lay.newerEngineLocked = true;
+              warnings.push(`Vector layer "${name}" uses a newer stroke engine version; showing its saved picture locked to protect it.`);
+            } else {
+              // Strokes are the truth -> re-render from strokes!
+              ns.vectorRenderer.rerenderVectorLayerFull(lay);
+            }
+            out.push(lay);
+
+            // OR9: If pw:src-crc mismatches src, another app painted on this vector layer's picture!
+            // Keep BOTH: the vector layer (below) + the other app's picture as a hidden pixel layer above it!
+            const vecSrcCrc = getAttrNS(child, PW_NS, 'src-crc');
+            if (vecSrcCrc && crc32Hex(srcEntry.data) !== vecSrcCrc.toLowerCase()) {
+              const extLay = C.createLayerNode(docW, docH, `${name} (edited in another app)`);
+              extLay.parentId = parentId;
+              extLay.pixels.set(srcPremul);
+              extLay.visible = false;
+              extLay.opacity = lay.opacity;
+              extLay.blendMode = lay.blendMode;
+              out.push(extLay);
+              warnings.push(`Vector layer "${name}" was painted on in another app; kept its vector strokes and added the other app's picture as a hidden pixel layer above it.`);
+            }
+            continue;
+          }
+
           // 3. Unknown newer-version layer type — open locked, keep ALL pw:* attrs & zip files byte-for-byte (OR5),
           // and if another app painted on its src (pw:src-crc mismatch -> OR9), keep BOTH: unknown layer unchanged + hidden pixel copy above!
           if (pwType) {
@@ -1056,6 +1185,7 @@
           if (!ignoreExt) {
             lay.locked = getAttrNS(child, PW_NS, 'locked') === 'true';
             lay.alphaLock = getAttrNS(child, PW_NS, 'alpha-lock') === 'true';
+            lay.reference = getAttrNS(child, PW_NS, 'reference') === 'true';
             lay.unknownPwAttrs = captureUnknownPwAttrs(child);
           }
           out.push(lay);

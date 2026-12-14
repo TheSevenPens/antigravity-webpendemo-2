@@ -211,6 +211,7 @@
     this.distSoFar = 0;
     this.strokeDirRad = 0;
     this.dabs = [];
+    this.pathPoints = [];
     this.lastAirbrushTimeMs = 0;
   }
 
@@ -412,6 +413,7 @@
     this.distSoFar = 0;
     this.strokeDirRad = 0;
     this.dabs.length = 0;
+    this.pathPoints.length = 0;
     this.lastAirbrushTimeMs = sample.timeMs !== undefined ? sample.timeMs : 0;
 
     const sx = sample.screenX !== undefined ? sample.screenX : sample.x;
@@ -441,6 +443,7 @@
       timeMs: tMs
     };
     this.lastPt = pt;
+    this.pathPoints.push({ x: pt.x, y: pt.y, pressure: pt.pressure });
 
     const dab = {
       x: pt.x, y: pt.y,
@@ -473,6 +476,7 @@
       timeMs: docPt.timeMs
     };
     const prev = this.lastPt;
+    this.pathPoints.push({ x: pt.x, y: pt.y, pressure: pt.pressure });
     const dx = pt.x - prev.x;
     const dy = pt.y - prev.y;
     const segLen = Math.hypot(dx, dy);
@@ -525,6 +529,7 @@
       this.advanceAirbrushClock(docPt.timeMs, pt);
     }
     this.lastPt = pt;
+    this.pathPoints.push({ x: pt.x, y: pt.y, pressure: pt.pressure });
   };
 
   BrushEngine3B.prototype.move = function (sample) {
@@ -724,6 +729,7 @@
           speedNorm: prev.speedNorm,
           timeMs: prev.timeMs
         };
+        this.pathPoints.push({ x: tp.x, y: tp.y, pressure: tp.smoothedPressure });
       }
     }
 
@@ -742,6 +748,41 @@
     return this.doc.commitStroke();
   };
 
+  // Finish live stroke catch-up & cancel temporary live pixel mask, returning exact smoothed/stabilised pathPoints for vector fitting!
+  BrushEngine3B.prototype.finishForVector = function (endSample) {
+    if (!this.active) return null;
+    const cfg = this.config;
+    const sx = endSample ? (endSample.screenX !== undefined ? endSample.screenX : endSample.x) : undefined;
+    const sy = endSample ? (endSample.screenY !== undefined ? endSample.screenY : endSample.y) : undefined;
+    const catchPts = this.stabiliser.end(sx, sy, endSample ? {
+      pressure: endSample.pressure !== undefined ? endSample.pressure : (this.lastPt ? this.lastPt.pressure : 0),
+      altitude: endSample.altitude !== undefined ? endSample.altitude : (this.lastPt ? this.lastPt.altitude : Math.PI * 0.5),
+      azimuth: endSample.azimuth !== undefined ? endSample.azimuth : (this.lastPt ? this.lastPt.azimuth : 0),
+      twist: endSample.twist !== undefined ? endSample.twist : (this.lastPt ? this.lastPt.twist : 0),
+      timeMs: endSample.timeMs !== undefined ? endSample.timeMs : (this.lastPt ? this.lastPt.timeMs : 0),
+      speedNorm: this.speedTracker.getNormalized()
+    } : null);
+    for (let i = 0; i < catchPts.length; i++) {
+      const dp = this._screenToDocPoint(catchPts[i]);
+      const out = this.pipeline.pushContact(dp);
+      this.pathPoints.push({ x: out.x, y: out.y, pressure: out.smoothedPressure });
+    }
+    if (this.pipeline && (!this.stabiliser.lengthPx || this.stabiliser.catchUp)) {
+      const tail = this.pipeline.finishCatchUp();
+      for (let i = 0; i < tail.length; i++) {
+        this.pathPoints.push({ x: tail[i].x, y: tail[i].y, pressure: tail[i].smoothedPressure });
+      }
+    }
+    const points = this.pathPoints.slice();
+    const color = { r: this.strokeColor.r, g: this.strokeColor.g, b: this.strokeColor.b };
+    const symmetry = Object.assign({}, this.symmetry);
+    this.active = false;
+    this.doc.cancelStroke();
+    this.dabs.length = 0;
+    this.pathPoints.length = 0;
+    return { points, config: cfg, color, symmetry };
+  };
+
   BrushEngine3B.prototype.cancel = function () {
     if (!this.active) return;
     this.active = false;
@@ -751,6 +792,7 @@
       this.doc.cancelStroke();
     }
     this.dabs.length = 0;
+    this.pathPoints.length = 0;
   };
 
   BrushEngine3B.prototype.playStroke = function (samples, cfg, strokeOpts, history) {

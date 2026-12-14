@@ -124,8 +124,10 @@
         <dd><a href="https://github.com/TheSevenPens/devnotes/issues/95">TheSevenPens/devnotes#95</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/d59450ac55a37b35306554ab5438b90390832972"><code>d59450ac55a37b35306554ab5438b90390832972</code></a></dd>
         <dt>Stage 4 brief &amp; commit</dt>
         <dd><a href="https://github.com/TheSevenPens/devnotes/issues/99">TheSevenPens/devnotes#99</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/984b0ccc6ebeec5055b6881137e1f2241a5a3b40"><code>984b0ccc6ebeec5055b6881137e1f2241a5a3b40</code></a></dd>
+        <dt>Stage 5 brief &amp; commit</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/issues/103">TheSevenPens/devnotes#103</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b"><code>2fa3608afe157b1f2d4ae2179b15c8422ac6b89b</code></a></dd>
         <dt>Stage specs</dt>
-        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
       </dl>
     </section>
 
@@ -371,6 +373,41 @@
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/stage-4-documents.md">Stage 4 overview</a></li>
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/documents/15-the-file-format.md">15. The file format</a></li>
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/documents/16-saving-opening-and-autosave.md">16. Saving, opening and autosave</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
+
+    <section class="stage-card" id="stage-5a">
+      <div class="stage-header">
+        <h2>Stage 5A: Vector Layers &amp; Vector Eraser</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: VS1–VS5 + VE1–VE9 (16/16 × 6 scales) + App (7/7 × 6 scales) + CDP (6/6) + E1–E4 PASS</span>
+          <span class="badge pending">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Document-resolution vector layers fitted on pen-up to cubic Béziers (≤0.5 px position, ≤0.05 pressure, corners kept sharp), drawn by the shared brush engine with Gauss-Legendre arc-length dab invariance and hash-seeded determinism (zero shimmer on cuts or edits), screen-resolution viewport-culled Path Display overlay, Reference layers, three-mode pen-down-snapshot Vector Eraser (Whole line, Up to intersection with Newton-exact crossings &amp; resting-end junctions, Touched part only via bisection), vector-stroke transforms, Rasterize, and OpenRaster <code>pw:type="vector"</code> persistence with <code>OR9</code> external-edit preservation.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-5a/index.html">Open Stage 5A App</a>
+        <a class="btn" href="stage-5a/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-5a/vector-test.html">Run VS1–VS5 &amp; VE1–VE9 Suite</a>
+        <a class="btn" href="stage-5a/checks-report.html">Checks Report</a>
+        <a class="btn" href="stage-5a/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-5a-done</code></dd>
+        <dt>Known limitations</dt>
+        <dd>Strokes cannot yet be edited with Object / Control Point / Connect / Simplify tools or Shape tools, and Fill does not yet read vector centre lines (Stage 5B); Smudge, Blender, and Fill cannot paint directly on vector layers (rasterize first); hovering highlight before erasing is deferred; touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/specs/stage-5a-vector-layers-and-erasers.md">Stage 5A: vector layers and the vector eraser</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/specs/stage-5-vector-layers.md">Stage 5 overview</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/vectors/README.md">Part 5: Vector layers (overview)</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/vectors/17-vector-layers.md">17. Vector layers</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/2fa3608afe157b1f2d4ae2179b15c8422ac6b89b/docs/build-a-pen-web-app/vectors/18-vector-erasers.md">18. Vector erasers</a></li>
           </ul>
         </dd>
       </dl>

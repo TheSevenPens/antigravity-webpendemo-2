@@ -238,6 +238,40 @@
         </dd>
       </dl>
     </section>
+
+    <section class="stage-card" id="stage-3b">
+      <div class="stage-header">
+        <h2>Stage 3B: Brushes that Move Paint</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: 15/15 + CDP 6/6 + PF8 (9/9) + 12-Copy Radial PASS</span>
+          <span class="badge warn">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Premultiplied Smudge and Blender brushes (current layer or composite, layers &amp; masks), 6-input × 6-setting Dynamics with per-pairing curves, backward-sampled Tips (Round, Chisel, Bristle, Charcoal, Lopsided), document-fixed Texture LUTs, screen-pixel Pulled-String Stabiliser, document-space Symmetry (Mirror H/V/Both &amp; 2–12× Radial), and category-organized Brush Settings panel.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-3b/index.html">Open Stage 3B App</a>
+        <a class="btn" href="stage-3b/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-3b/checks-report.html">Checks Report</a>
+        <a class="btn" href="stage-3b/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-3b-done</code> (automated complete; real-pen test pending)</dd>
+        <dt>Known limitations</dt>
+        <dd>Smudge samples all layers when enabled but deposits only on the current layer; brush settings are not persisted between visits and custom tip images cannot be imported; no selections, transforms, or fill bucket yet (3C); PNG export only; touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/specs/stage-3b-brushes-that-move-paint.md">Stage 3B: brushes that move paint</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/8-smudge-and-mixing.md">8. Smudge and mixing</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/9-dynamics-tips-and-textures.md">9. Brush dynamics, tips and textures</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/10-stabilisers-and-symmetry.md">10. Stabilisers and symmetry</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/painting-app-ui/brush-settings.md">Brush settings</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
   </main>
 </body>
 </html>

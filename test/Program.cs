@@ -34,6 +34,8 @@ internal static class Program
                 "pf8" => await Stage2Tests.RunPf8Async(repoRoot, args.Skip(1).ToArray()),
                 "cdp-stage3a" => await Stage3Tests.RunCdpStage3AAsync(repoRoot, args.Skip(1).ToArray()),
                 "perf-stage3a" => await Stage3Tests.RunPerfStage3AAsync(repoRoot, args.Skip(1).ToArray()),
+                "cdp-stage3b" => await Stage3Tests.RunCdpStage3BAsync(repoRoot, args.Skip(1).ToArray()),
+                "perf-stage3b" => await Stage3Tests.RunPerfStage3BAsync(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };

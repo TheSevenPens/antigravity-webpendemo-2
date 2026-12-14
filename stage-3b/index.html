@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Painter — Stage 3B: Brushes that Move Paint</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #1f242c;
+      --panel: #272d37;
+      --panel-2: #2f3642;
+      --border: #3d4654;
+      --text: #eef2f7;
+      --muted: #9aa6b8;
+      --accent: #4c8dff;
+      --warn: #f59e0b;
+      --danger: #ef5350;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text); background: var(--bg); font-size: 13px;
+    }
+    .app-shell { display: grid; grid-template-rows: 42px 1fr 26px; width: 100%; height: 100%; }
+    .app-shell.canvas-only { grid-template-rows: 0px 1fr 0px; }
+    .app-shell.canvas-only .top-bar,
+    .app-shell.canvas-only .sidebar,
+    .app-shell.canvas-only .status-bar,
+    .app-shell.canvas-only #brush-settings-backdrop { display: none !important; }
+    .app-shell.canvas-only .workspace { grid-template-columns: 1fr; }
+    .top-bar {
+      display: flex; align-items: center; gap: 5px; padding: 0 10px; height: 42px;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      white-space: nowrap; position: relative; z-index: 20;
+    }
+    .tb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 3px; }
+    .top-bar button, .top-bar select, .top-bar input {
+      font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2);
+      border: 1px solid var(--border); border-radius: 4px; padding: 4px 7px; height: 28px;
+    }
+    .top-bar button { cursor: pointer; }
+    .top-bar button:hover:not(:disabled) { background: #3a4352; }
+    .top-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .top-bar button:disabled { opacity: 0.45; cursor: default; }
+    #angle-input { width: 54px; text-align: center; font-family: ui-monospace, Consolas, monospace; }
+    .dropdown-wrap { position: relative; display: inline-block; }
+    .dropdown-menu {
+      position: absolute; top: 32px; left: 0; min-width: 220px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 6px; padding: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); display: none; z-index: 60;
+    }
+    .dropdown-menu.right { left: auto; right: 0; }
+    .dropdown-menu.open { display: flex; flex-direction: column; gap: 3px; }
+    .dropdown-menu button { width: 100%; text-align: left; }
+    .dropdown-note {
+      font-size: 11px; color: var(--muted); white-space: normal; line-height: 1.35;
+      padding: 4px 4px 2px; border-top: 1px solid var(--border); margin-top: 2px;
+    }
+    .workspace { display: grid; grid-template-columns: 1fr 310px; min-height: 0; min-width: 0; position: relative; }
+    .canvas-host { position: relative; background: #181c22; overflow: hidden; user-select: none; -webkit-user-select: none; }
+    #view-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+    #view-canvas.panning { cursor: grab; }
+    #overlay-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+    #mirror-badge {
+      position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(239, 148, 32, 0.92); color: #16181c; font-weight: 700; font-size: 12px;
+      pointer-events: none; display: none;
+    }
+    #canvas-notice {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      padding: 7px 14px; border-radius: 6px; background: rgba(20, 24, 30, 0.94);
+      border: 1px solid var(--warn); color: #fde68a; font-size: 12px; font-weight: 600;
+      pointer-events: none; display: none; z-index: 15;
+    }
+    .sidebar {
+      display: flex; flex-direction: column; background: var(--panel);
+      border-left: 1px solid var(--border); min-height: 0; overflow-y: auto;
+      scrollbar-gutter: stable; padding: 9px 10px; gap: 9px;
+    }
+    .panel-section { border-bottom: 1px solid var(--border); padding-bottom: 9px; }
+    .panel-section:last-child { border-bottom: none; padding-bottom: 0; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 4px; }
+    .panel-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .icon-actions { display: flex; gap: 3px; flex-wrap: wrap; }
+    .icon-actions button, .panel-btn {
+      font: inherit; font-size: 11px; padding: 3px 7px; height: 24px;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 4px; cursor: pointer;
+    }
+    .icon-actions button:hover:not(:disabled), .panel-btn:hover:not(:disabled) { background: #3a4352; }
+    .panel-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .panel-btn.full { width: 100%; margin-top: 5px; height: 27px; font-size: 12px; }
+    .brush-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; }
+    .brush-tabs button {
+      font: inherit; font-size: 11px; padding: 5px 4px; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
+    }
+    .brush-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .mode-row { display: flex; gap: 10px; font-size: 12px; margin-bottom: 5px; align-items: center; flex-wrap: wrap; }
+    .mode-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .slider-row { display: grid; grid-template-columns: 62px 1fr 48px; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; }
+    .slider-row input[type="range"] { width: 100%; margin: 0; }
+    .slider-row input[type="number"] {
+      width: 48px; font: inherit; font-size: 11px; text-align: right;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px;
+    }
+
+    /* Colour picker */
+    .colour-top-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .fgbg-stack { position: relative; width: 38px; height: 32px; flex: none; }
+    .swatch-bg, .swatch-fg { position: absolute; width: 24px; height: 22px; border-radius: 4px; border: 1px solid #cbd5e1; cursor: pointer; }
+    .swatch-bg { right: 0; bottom: 0; }
+    .swatch-fg { left: 0; top: 0; z-index: 2; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+    .colour-hex-input {
+      width: 74px; height: 25px; font: inherit; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px;
+    }
+    .colour-hex-input.invalid { border-color: var(--danger); }
+    .oklch-badge { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; margin-left: auto; }
+    .hsv-picker-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+    #sv-canvas { width: 210px; height: 210px; aspect-ratio: 1 / 1; display: block; border: 1px solid var(--border); border-radius: 4px; touch-action: none; cursor: crosshair; flex: none; }
+    #hue-canvas { width: 22px; height: 210px; display: block; border: 1px solid var(--border); border-radius: 4px; touch-action: none; cursor: ns-resize; flex: none; }
+    .rgb-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 6px; font-size: 11px; }
+    .rgb-row label { display: flex; align-items: center; gap: 3px; color: var(--muted); }
+    .rgb-row input { width: 100%; font: inherit; font-size: 11px; text-align: right; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; }
+    .recent-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 5px; }
+    .recent-swatch { height: 18px; border-radius: 3px; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; padding: 0; }
+    .recent-swatch.empty { opacity: 0.35; cursor: default; }
+
+    /* Stage 3A Layers Tree Panel */
+    .layers-list {
+      display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 150px; max-height: 290px;
+      overflow-y: auto; padding-right: 2px;
+    }
+    .layer-row {
+      display: flex; align-items: center; gap: 4px; padding: 3px 5px;
+      background: var(--panel-2); border: 1px solid transparent; border-radius: 5px;
+      cursor: pointer; user-select: none; min-height: 32px;
+    }
+    .layer-row.selected { border-color: var(--accent); background: #313d52; }
+    .layer-row.flash-warn { outline: 2px solid var(--warn); }
+    .layer-row.drop-above { border-top: 2px solid var(--accent); }
+    .layer-row.drop-below { border-bottom: 2px solid var(--accent); }
+    .layer-row.drop-inside { outline: 2px dashed var(--accent); background: #2d4060; }
+    .layer-row.paper-row { opacity: 0.9; background: #232933; cursor: default; }
+    .layer-grip { cursor: grab; color: var(--muted); font-size: 12px; width: 13px; text-align: center; flex: none; }
+    .layer-toggle {
+      padding: 0; width: 19px; height: 19px; font-size: 10px; flex: none;
+      background: transparent; border: 1px solid transparent; border-radius: 3px; color: var(--muted); cursor: pointer;
+    }
+    .layer-toggle.on { color: var(--text); background: rgba(76, 141, 255, 0.22); border-color: rgba(76, 141, 255, 0.45); }
+    .layer-toggle.off-dim { opacity: 0.35; }
+    .clip-arrow { color: var(--accent); font-size: 12px; font-weight: 700; flex: none; }
+    .layer-thumb {
+      width: 32px; height: 24px; border: 1px solid var(--border); border-radius: 3px;
+      background: #fff; display: block; flex: none;
+    }
+    .layer-thumb.active-target { outline: 2px solid #ffffff; }
+    .mask-thumb {
+      width: 24px; height: 24px; border: 1px solid var(--border); border-radius: 3px;
+      background: #fff; display: block; flex: none; cursor: pointer; position: relative;
+    }
+    .mask-thumb.active-target { outline: 2px solid var(--warn); }
+    .mask-thumb.disabled { opacity: 0.35; border-color: var(--danger); }
+    .node-badge {
+      width: 24px; height: 24px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; background: #1e2530; border: 1px solid var(--border); flex: none;
+    }
+    .layer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .layer-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .layer-sub { font-size: 10px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; display: flex; gap: 5px; align-items: center; }
+    .group-iso-btn {
+      font: inherit; font-size: 10px; padding: 0 4px; height: 16px; border-radius: 3px;
+      background: #1d2430; color: var(--accent); border: 1px solid var(--border); cursor: pointer;
+    }
+    .layer-name-input {
+      width: 100%; font: inherit; font-size: 12px; padding: 1px 4px;
+      background: #181c22; color: var(--text); border: 1px solid var(--accent); border-radius: 3px;
+    }
+    .layer-controls-bar { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+    .blend-clip-row { display: flex; gap: 5px; align-items: center; }
+    .blend-dropdown-wrap { position: relative; flex: 1; }
+    #blend-menu-btn { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; }
+    #blend-menu-popup {
+      position: absolute; bottom: 28px; left: 0; width: 175px; max-height: 340px; overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); display: none; z-index: 80;
+    }
+    #blend-menu-popup.open { display: flex; flex-direction: column; gap: 1px; }
+    .blend-sep { height: 1px; background: var(--border); margin: 3px 2px; }
+    .blend-opt {
+      font: inherit; font-size: 12px; padding: 4px 8px; text-align: left;
+      background: transparent; color: var(--text); border: none; border-radius: 3px; cursor: pointer;
+    }
+    .blend-opt:hover, .blend-opt.active { background: var(--accent); color: #fff; }
+    .paint-target-row { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 11px; }
+    .target-pills { display: inline-flex; gap: 3px; }
+    .mask-actions-row { display: none; gap: 4px; align-items: center; font-size: 11px; }
+    .mask-actions-row.open { display: flex; }
+
+    /* Adjustment inspector card inside Layers section */
+    #adj-inspector {
+      display: none; flex-direction: column; gap: 4px; padding: 7px 8px; margin-top: 5px;
+      background: #1f2530; border: 1px solid var(--border); border-radius: 5px;
+    }
+    #adj-inspector.open { display: flex; }
+    #adj-inspector .adj-title { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; }
+
+    /* Brush Settings overlay drawer — category-organized (painting-app-ui/brush-settings.md) */
+    #brush-settings-backdrop {
+      position: fixed; inset: 42px 0 26px 0; z-index: 30; display: none; background: rgba(0, 0, 0, 0.15);
+    }
+    #brush-settings-backdrop.open { display: block; }
+    #brush-settings-panel {
+      position: absolute; top: 0; right: 0; bottom: 0; width: 450px; max-width: 96vw; background: var(--panel);
+      border-left: 1px solid var(--border); padding: 10px 12px; overflow: hidden;
+      display: flex; flex-direction: column; gap: 8px; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+    }
+    .preview-box { width: 100%; height: 68px; border: 1px solid var(--border); border-radius: 5px; background: #ffffff; overflow: hidden; flex: none; }
+    #brush-preview-canvas { display: block; width: 100%; height: 100%; }
+    .bs-body { display: grid; grid-template-columns: 98px 1fr; gap: 10px; flex: 1; min-height: 0; }
+    .bs-cats { display: flex; flex-direction: column; gap: 3px; border-right: 1px solid var(--border); padding-right: 8px; overflow-y: auto; }
+    .bs-cat-btn {
+      font: inherit; font-size: 12px; text-align: left; padding: 6px 8px; border-radius: 4px;
+      background: transparent; color: var(--muted); border: 1px solid transparent; cursor: pointer;
+    }
+    .bs-cat-btn:hover { background: var(--panel-2); color: var(--text); }
+    .bs-cat-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
+    .bs-pane { overflow-y: auto; padding-right: 2px; display: flex; flex-direction: column; gap: 7px; }
+    .bs-cat-section { display: none; flex-direction: column; gap: 7px; }
+    .bs-cat-section.active { display: flex; }
+    .dyn-slider-row { display: grid; grid-template-columns: 62px 1fr 46px 24px; align-items: center; gap: 5px; font-size: 12px; }
+    .dyn-slider-row input[type="range"] { width: 100%; margin: 0; }
+    .dyn-slider-row input[type="number"] {
+      width: 46px; font: inherit; font-size: 11px; text-align: right;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px;
+    }
+    .dyn-btn {
+      width: 24px; height: 24px; padding: 0; font-size: 11px; border-radius: 4px;
+      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); cursor: pointer;
+    }
+    .dyn-btn.has-dyn { color: #93c5fd; border-color: var(--accent); background: rgba(76, 141, 255, 0.2); }
+    .dyn-btn.open { background: var(--accent); color: #fff; border-color: var(--accent); }
+    #dyn-editor-box {
+      display: none; flex-direction: column; gap: 6px; padding: 8px; margin-top: 4px;
+      background: #1c222b; border: 1px solid var(--accent); border-radius: 6px;
+    }
+    #dyn-editor-box.open { display: flex; }
+    .dyn-inputs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; font-size: 11px; }
+    .dyn-input-pill {
+      display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px;
+      background: var(--panel-2); border: 1px solid var(--border); cursor: pointer;
+    }
+    .dyn-input-pill.selected { border-color: var(--accent); background: #2c3e5a; }
+    .tip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .tip-btn, .tex-btn {
+      font: inherit; font-size: 11px; padding: 6px 4px; border-radius: 4px;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer; text-align: center;
+    }
+    .tip-btn.active, .tex-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .bs-select {
+      font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 4px;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); width: 100%;
+    }
+    .bs-field-row { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 6px; font-size: 12px; }
+    .bs-note { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    .curve-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    #curve-canvas {
+      width: 168px; height: 168px; aspect-ratio: 1 / 1; border: 1px solid var(--border); border-radius: 5px;
+      background: #161b22; touch-action: none; cursor: pointer; outline: none; display: block;
+    }
+    #curve-canvas:focus { border-color: var(--accent); }
+    .curve-meta { width: 100%; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+    .bend-row { display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 6px; width: 100%; font-size: 12px; }
+    .status-bar {
+      display: flex; align-items: center; padding: 0 12px; height: 26px; background: var(--panel);
+      border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden;
+    }
+    #about-modal {
+      position: fixed; top: 52px; right: 16px; width: 340px; padding: 12px 14px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); display: none; z-index: 90; font-size: 12px; line-height: 1.45;
+    }
+    #about-modal.open { display: block; }
+    #about-modal h3 { margin: 0 0 6px; font-size: 13px; }
+    #about-modal ul { margin: 4px 0 8px; padding-left: 16px; }
+    #selftest-overlay {
+      position: fixed; right: 12px; bottom: 32px; max-width: 600px; max-height: 72vh; overflow: auto;
+      background: rgba(15, 20, 28, 0.96); color: #f8fafc; font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px; padding: 10px 12px; border-radius: 8px; z-index: 9999; display: none; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <header class="top-bar">
+      <button id="undo-btn" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button id="redo-btn" type="button" disabled title="Redo (Ctrl+Shift+Z / Ctrl+Y)">Redo</button>
+      <span class="tb-sep"></span>
+      <button id="import-btn" type="button" title="Import PNG or JPEG as a new layer">Import</button>
+      <input id="import-file" type="file" accept="image/png,image/jpeg" hidden>
+      <div class="dropdown-wrap">
+        <button id="export-btn" type="button" title="Export full document as PNG">Export ▾</button>
+        <div id="export-menu" class="dropdown-menu">
+          <button id="export-paper-btn" type="button">PNG on paper (opaque)</button>
+          <button id="export-transparent-btn" type="button">PNG with transparency</button>
+          <div class="dropdown-note">A PNG flattens the picture and cannot bring back layers, masks, or undo history.</div>
+        </div>
+      </div>
+      <span class="tb-sep"></span>
+      <button id="fit-btn" type="button" title="Fit document (Ctrl+0)">Fit</button>
+      <button id="actual-btn" type="button" title="100% actual device pixels (Ctrl+1)">100%</button>
+      <button id="zoom-out-btn" type="button" title="Zoom out (Ctrl+-)">−</button>
+      <select id="zoom-select" aria-label="Zoom level">
+        <option value="0.25">25%</option>
+        <option value="0.33">33%</option>
+        <option value="0.5">50%</option>
+        <option value="0.67">67%</option>
+        <option value="1">100%</option>
+        <option value="1.5">150%</option>
+        <option value="2">200%</option>
+        <option value="3">300%</option>
+        <option value="4">400%</option>
+        <option value="8">800%</option>
+      </select>
+      <button id="zoom-in-btn" type="button" title="Zoom in (Ctrl+=)">+</button>
+      <span class="tb-sep"></span>
+      <button id="rot-ccw-btn" type="button" title="Rotate −15° (4)">⟲</button>
+      <input id="angle-input" type="text" value="0°" aria-label="View rotation angle" title="Type angle in degrees; double-click to reset to 0°">
+      <button id="rot-cw-btn" type="button" title="Rotate +15° (6)">⟳</button>
+      <button id="flip-h-btn" type="button" title="Mirror left to right (M)">⇋</button>
+      <button id="flip-v-btn" type="button" title="Mirror top to bottom">⇅</button>
+      <span class="tb-sep"></span>
+      <button id="about-btn" type="button" title="Stage 3B notes and known limitations">Notes / Limits</button>
+    </header>
+
+    <div class="workspace">
+      <main id="canvas-host" class="canvas-host" data-testid="pen-area" aria-label="Drawing canvas">
+        <canvas id="view-canvas" data-testid="view-canvas"></canvas>
+        <canvas id="overlay-canvas" data-testid="overlay-canvas"></canvas>
+        <div id="mirror-badge" data-testid="mirror-badge"></div>
+        <div id="canvas-notice" data-testid="canvas-notice" role="status" aria-live="polite"></div>
+      </main>
+
+      <aside id="sidebar" class="sidebar">
+        <section class="panel-section">
+          <div class="panel-header"><h2 class="panel-title">Brush</h2></div>
+          <div class="brush-tabs">
+            <button type="button" class="active" data-brush="round">Round</button>
+            <button type="button" data-brush="airbrush">Air</button>
+            <button type="button" data-brush="pencil">Pencil</button>
+            <button type="button" data-brush="eraser">Eraser</button>
+            <button type="button" data-brush="smudge">Smudge</button>
+            <button type="button" data-brush="blender">Blender</button>
+          </div>
+          <div id="paint-mode-row" class="mode-row">
+            <label><input type="radio" name="paint-mode" value="paint" checked> Painting</label>
+            <label><input type="radio" name="paint-mode" value="erase"> Erasing</label>
+          </div>
+          <div class="slider-row">
+            <label for="brush-size-slider">Size</label>
+            <input id="brush-size-slider" type="range" min="1" max="200" step="1" value="16">
+            <input id="brush-size-num" type="number" min="1" max="200" step="1" value="16" aria-label="Brush size">
+          </div>
+          <div class="slider-row">
+            <label for="brush-op-slider">Opacity</label>
+            <input id="brush-op-slider" type="range" min="1" max="100" step="1" value="100">
+            <input id="brush-op-num" type="number" min="1" max="100" step="1" value="100" aria-label="Brush opacity percent">
+          </div>
+          <button id="brush-settings-btn" type="button" class="panel-btn full">Brush settings…</button>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2 class="panel-title">Colour</h2>
+            <span class="oklch-badge" id="oklch-readout" title="OKLCH perceptual lightness">L 17%</span>
+          </div>
+          <div class="colour-top-row">
+            <div class="fgbg-stack" title="Foreground / Background colour (press X to swap)">
+              <div id="bg-swatch" class="swatch-bg" title="Background colour (click to swap)"></div>
+              <div id="fg-swatch" class="swatch-fg" title="Foreground colour"></div>
+            </div>
+            <button id="swap-colour-btn" type="button" class="panel-btn" title="Swap foreground and background (X)">⇄ X</button>
+            <input id="hex-input" type="text" class="colour-hex-input" value="#141a24" aria-label="Hex colour">
+          </div>
+          <div class="hsv-picker-row">
+            <canvas id="sv-canvas" aria-label="Saturation and brightness square"></canvas>
+            <canvas id="hue-canvas" aria-label="Hue strip"></canvas>
+          </div>
+          <div class="rgb-row">
+            <label>R <input id="rgb-r-input" type="number" min="0" max="255" step="1" value="20"></label>
+            <label>G <input id="rgb-g-input" type="number" min="0" max="255" step="1" value="26"></label>
+            <label>B <input id="rgb-b-input" type="number" min="0" max="255" step="1" value="36"></label>
+          </div>
+          <div id="recent-colours" class="recent-row" aria-label="Recent colours"></div>
+          <div class="mode-row" style="margin-bottom:0;font-size:11px;color:var(--muted);">
+            <span>Eyedropper (Alt):</span>
+            <label><input type="radio" name="eyedropper-mode" value="composite" checked> Composite</label>
+            <label><input type="radio" name="eyedropper-mode" value="layer"> Current layer</label>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2 class="panel-title">Layers</h2>
+            <div class="icon-actions">
+              <button id="layer-add-btn" type="button" title="New layer above current" aria-label="New layer">+</button>
+              <button id="layer-group-btn" type="button" title="New isolated group containing selected layer" aria-label="New group">📁</button>
+              <div class="dropdown-wrap">
+                <button id="layer-adj-btn" type="button" title="New adjustment layer" aria-label="New adjustment">◑</button>
+                <div id="adj-menu" class="dropdown-menu right" style="min-width:170px;">
+                  <button type="button" data-add-adj="invert">Invert</button>
+                  <button type="button" data-add-adj="hsl">Hue / Saturation / Lightness</button>
+                  <button type="button" data-add-adj="levels">Levels</button>
+                </div>
+              </div>
+              <button id="layer-mask-btn" type="button" title="Add white mask to selected layer/group/adjustment" aria-label="Add mask">◐</button>
+              <button id="layer-dup-btn" type="button" title="Duplicate selected layer or group" aria-label="Duplicate">⧉</button>
+              <button id="layer-clear-btn" type="button" title="Clear active layer or reset mask to white" aria-label="Clear">Clr</button>
+              <button id="layer-del-btn" type="button" title="Delete selected layer or group" aria-label="Delete">🗑</button>
+            </div>
+          </div>
+
+          <div id="layers-list" class="layers-list" role="listbox" aria-label="Layers tree"></div>
+
+          <div class="layer-controls-bar">
+            <div class="blend-clip-row">
+              <div class="blend-dropdown-wrap">
+                <button id="blend-menu-btn" type="button" class="panel-btn" aria-haspopup="listbox" aria-expanded="false">
+                  <span id="blend-menu-label">Normal</span><span>▾</span>
+                </button>
+                <div id="blend-menu-popup" role="listbox" aria-label="Blend mode"></div>
+              </div>
+              <button id="clip-toggle-btn" type="button" class="panel-btn" title="Clip to layer or isolated group below">↳ Clip</button>
+            </div>
+
+            <div class="slider-row" style="margin-top:0;">
+              <label for="layer-opacity-slider">Opacity</label>
+              <input id="layer-opacity-slider" type="range" min="0" max="100" step="1" value="100">
+              <input id="layer-opacity-num" type="number" min="0" max="100" step="1" value="100" aria-label="Layer opacity percent">
+            </div>
+
+            <div class="paint-target-row">
+              <span style="color:var(--muted);">Painting on:</span>
+              <div class="target-pills">
+                <button id="target-layer-btn" type="button" class="panel-btn active">Layer</button>
+                <button id="target-mask-btn" type="button" class="panel-btn" disabled>Mask</button>
+              </div>
+            </div>
+
+            <div id="mask-actions-row" class="mask-actions-row">
+              <span style="color:var(--muted);">Mask:</span>
+              <button id="mask-toggle-btn" type="button" class="panel-btn" title="Shift-click mask thumbnail to toggle">Disable</button>
+              <button id="mask-apply-btn" type="button" class="panel-btn" title="Bake mask permanently into layer pixels">Apply</button>
+              <button id="mask-delete-btn" type="button" class="panel-btn" title="Delete mask without losing pixels">Delete</button>
+            </div>
+
+            <div id="adj-inspector" aria-label="Adjustment settings"></div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <div id="brush-settings-backdrop">
+      <section id="brush-settings-panel" aria-label="Brush settings">
+        <div class="panel-header">
+          <h2 id="bs-title" class="panel-title">ROUND: SETTINGS</h2>
+          <div style="display:flex;gap:4px;">
+            <button id="bs-reset-btn" type="button" class="panel-btn" title="Reset this brush to default settings">Reset brush</button>
+            <button id="bs-close-btn" type="button" class="panel-btn" aria-label="Close brush settings">✕</button>
+          </div>
+        </div>
+        <div class="preview-box" title="Stroke Corpus recording rendered live with this brush's engine">
+          <canvas id="brush-preview-canvas" width="420" height="68"></canvas>
+        </div>
+        <div class="bs-body">
+          <nav class="bs-cats" aria-label="Brush setting categories">
+            <button type="button" class="bs-cat-btn active" data-bs-cat="shape">Shape</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="tip">Tip</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="texture">Texture</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="stroke">Stroke</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="smudge">Smudge</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="stabiliser">Stabiliser</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="symmetry">Symmetry</button>
+          </nav>
+          <div class="bs-pane">
+            <!-- Shape -->
+            <div class="bs-cat-section active" data-bs-section="shape">
+              <div class="dyn-slider-row"><label for="bs-size">Size px</label><input id="bs-size" type="range" min="1" max="200" step="1" value="16"><input id="bs-size-num" type="number" min="1" max="200" step="1" value="16"><button type="button" class="dyn-btn" data-dyn-setting="size" title="Dynamics for Size">◐</button></div>
+              <div class="dyn-slider-row"><label for="bs-opacity">Opacity</label><input id="bs-opacity" type="range" min="1" max="100" step="1" value="100"><input id="bs-opacity-num" type="number" min="1" max="100" step="1" value="100"><button type="button" class="dyn-btn" data-dyn-setting="opacity" title="Dynamics for Opacity">◐</button></div>
+              <div class="dyn-slider-row"><label for="bs-flow">Flow %</label><input id="bs-flow" type="range" min="1" max="100" step="1" value="100"><input id="bs-flow-num" type="number" min="1" max="100" step="1" value="100"><button type="button" class="dyn-btn" data-dyn-setting="flow" title="Dynamics for Flow">◐</button></div>
+              <div class="slider-row"><label for="bs-hardness">Hardness</label><input id="bs-hardness" type="range" min="0" max="100" step="1" value="100"><input id="bs-hardness-num" type="number" min="0" max="100" step="1" value="100"></div>
+              <div class="slider-row"><label for="bs-spacing">Spacing %</label><input id="bs-spacing" type="range" min="5" max="100" step="1" value="15"><input id="bs-spacing-num" type="number" min="5" max="100" step="1" value="15"></div>
+              <div class="slider-row"><label for="bs-minw">Min width</label><input id="bs-minw" type="range" min="0" max="20" step="0.5" value="1.5"><input id="bs-minw-num" type="number" min="0" max="20" step="0.5" value="1.5"></div>
+              <div id="bs-rate-row" class="slider-row"><label for="bs-rate">Rate Hz</label><input id="bs-rate" type="range" min="10" max="120" step="5" value="60"><input id="bs-rate-num" type="number" min="10" max="120" step="5" value="60"></div>
+            </div>
+
+            <!-- Tip -->
+            <div class="bs-cat-section" data-bs-section="tip">
+              <div class="tip-grid" id="bs-tip-grid">
+                <button type="button" class="tip-btn active" data-tip="round">Round</button>
+                <button type="button" class="tip-btn" data-tip="chisel">Chisel</button>
+                <button type="button" class="tip-btn" data-tip="bristle">Bristle</button>
+                <button type="button" class="tip-btn" data-tip="charcoal">Charcoal</button>
+                <button type="button" class="tip-btn" data-tip="lopsided">Lopsided</button>
+              </div>
+              <div class="bs-field-row">
+                <label for="bs-angle-mode">Angle from</label>
+                <select id="bs-angle-mode" class="bs-select">
+                  <option value="fixed">Fixed angle</option>
+                  <option value="stroke">Stroke direction</option>
+                  <option value="tilt">Pen tilt direction</option>
+                </select>
+              </div>
+              <div class="dyn-slider-row"><label for="bs-angle">Angle °</label><input id="bs-angle" type="range" min="-180" max="180" step="1" value="0"><input id="bs-angle-num" type="number" min="-180" max="180" step="1" value="0"><button type="button" class="dyn-btn" data-dyn-setting="angle" title="Dynamics for Angle">◐</button></div>
+              <div class="dyn-slider-row"><label for="bs-scatter">Scatter px</label><input id="bs-scatter" type="range" min="0" max="80" step="1" value="0"><input id="bs-scatter-num" type="number" min="0" max="80" step="1" value="0"><button type="button" class="dyn-btn" data-dyn-setting="scatter" title="Dynamics for Scatter">◐</button></div>
+              <div class="bs-note">Tips are backward-sampled with bilinear filtering; tilt angle turns through the view.</div>
+            </div>
+
+            <!-- Texture -->
+            <div class="bs-cat-section" data-bs-section="texture">
+              <div class="tip-grid" id="bs-tex-grid">
+                <button type="button" class="tex-btn active" data-tex="none">None</button>
+                <button type="button" class="tex-btn" data-tex="paper">Paper</button>
+                <button type="button" class="tex-btn" data-tex="canvas">Canvas</button>
+                <button type="button" class="tex-btn" data-tex="stipple">Stipple</button>
+              </div>
+              <div class="slider-row"><label for="bs-tex-str">Strength %</label><input id="bs-tex-str" type="range" min="0" max="100" step="1" value="0"><input id="bs-tex-str-num" type="number" min="0" max="100" step="1" value="0"></div>
+              <div class="slider-row"><label for="bs-tex-scale">Scale</label><input id="bs-tex-scale" type="range" min="0.5" max="4" step="0.1" value="1"><input id="bs-tex-scale-num" type="number" min="0.5" max="4" step="0.1" value="1"></div>
+              <div class="bs-note">Textures are fixed to the document and stay put when panning, zooming, or turning the view.</div>
+            </div>
+
+            <!-- Stroke -->
+            <div class="bs-cat-section" data-bs-section="stroke">
+              <div class="slider-row"><label for="bs-pos-smooth">Pos smth</label><input id="bs-pos-smooth" type="range" min="0" max="95" step="1" value="0"><input id="bs-pos-smooth-num" type="number" min="0" max="95" step="1" value="0"></div>
+              <div class="slider-row"><label for="bs-pres-smooth">Pres smth</label><input id="bs-pres-smooth" type="range" min="0" max="95" step="1" value="0"><input id="bs-pres-smooth-num" type="number" min="0" max="95" step="1" value="0"></div>
+              <div class="slider-row"><label for="bs-taper">Taper px</label><input id="bs-taper" type="range" min="0" max="120" step="1" value="0"><input id="bs-taper-num" type="number" min="0" max="120" step="1" value="0"></div>
+            </div>
+
+            <!-- Smudge / Blender -->
+            <div class="bs-cat-section" data-bs-section="smudge">
+              <div class="dyn-slider-row"><label for="bs-strength">Strength %</label><input id="bs-strength" type="range" min="0" max="100" step="1" value="70"><input id="bs-strength-num" type="number" min="0" max="100" step="1" value="70"><button type="button" class="dyn-btn" data-dyn-setting="strength" title="Dynamics for Smudge Strength">◐</button></div>
+              <div class="slider-row"><label for="bs-length">Length %</label><input id="bs-length" type="range" min="0" max="98" step="1" value="78"><input id="bs-length-num" type="number" min="0" max="98" step="1" value="78"></div>
+              <div class="slider-row"><label for="bs-color-rate">Colour %</label><input id="bs-color-rate" type="range" min="0" max="100" step="1" value="0"><input id="bs-color-rate-num" type="number" min="0" max="100" step="1" value="0"></div>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                <input id="bs-sample-all" type="checkbox"> Sample all visible layers
+              </label>
+              <div class="bs-note">Smudge mixes premultiplied RGBA directly on the current layer (or mask). Colour % &gt; 0 blends in foreground paint (Blender).</div>
+            </div>
+
+            <!-- Stabiliser (shared across brushes) -->
+            <div class="bs-cat-section" data-bs-section="stabiliser">
+              <div class="slider-row"><label for="bs-stab-len">String px</label><input id="bs-stab-len" type="range" min="0" max="80" step="1" value="0"><input id="bs-stab-len-num" type="number" min="0" max="80" step="1" value="0"></div>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                <input id="bs-stab-catchup" type="checkbox" checked> Catch up to pen-up point (default on)
+              </label>
+              <div class="bs-note">Pulled-string stabiliser measured in screen pixels so it feels identical at every zoom. Shared by all brushes.</div>
+            </div>
+
+            <!-- Symmetry (shared across brushes) -->
+            <div class="bs-cat-section" data-bs-section="symmetry">
+              <div class="bs-field-row">
+                <label for="bs-sym-mode">Mode</label>
+                <select id="bs-sym-mode" class="bs-select">
+                  <option value="off">Off</option>
+                  <option value="mirror-h">Mirror left–right</option>
+                  <option value="mirror-v">Mirror top–bottom</option>
+                  <option value="both">Both (4 copies)</option>
+                  <option value="radial">Radial</option>
+                </select>
+              </div>
+              <div class="slider-row"><label for="bs-sym-radial">Radial N</label><input id="bs-sym-radial" type="range" min="2" max="12" step="1" value="6"><input id="bs-sym-radial-num" type="number" min="2" max="12" step="1" value="6"></div>
+              <button id="bs-sym-center-btn" type="button" class="panel-btn">Reset axis to canvas centre</button>
+              <div class="bs-note">Axes live in document space, turn with the view, and can be dragged via the centre handle on canvas.</div>
+            </div>
+
+            <!-- Shared Inline Dynamics & Curve Editor (opens when clicking any ◐ button) -->
+            <div id="dyn-editor-box" aria-label="Dynamics editor">
+              <div class="panel-header" style="margin-bottom:0;">
+                <span id="dyn-editor-title" class="panel-title" style="color:var(--accent);">DYNAMICS: SIZE</span>
+                <button id="dyn-editor-close" type="button" class="panel-btn">Done</button>
+              </div>
+              <div id="dyn-inputs-grid" class="dyn-inputs-grid"></div>
+              <div id="dyn-curve-section" class="curve-wrap">
+                <div class="curve-meta">
+                  <span id="curve-input-label">Curve: Pressure</span>
+                  <span id="curve-readout">low 0% · high 100%</span>
+                </div>
+                <canvas id="curve-canvas" tabindex="0" aria-label="Dynamics curve editor"></canvas>
+                <div class="bend-row">
+                  <label for="curve-bend-slider">Bend</label>
+                  <input id="curve-bend-slider" type="range" min="-1" max="1" step="0.05" value="0">
+                  <button id="curve-reset-btn" type="button" class="panel-btn">Reset</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="about-modal" role="dialog" aria-label="Stage 3B notes and known limitations">
+      <div class="panel-header">
+        <h3>Stage 3B: Brushes that Move Paint — Notes &amp; Known Limitations</h3>
+        <button id="about-close-btn" type="button" class="panel-btn">✕</button>
+      </div>
+      <ul>
+        <li><strong>Smudge &amp; Blender:</strong> Mix premultiplied sRGB RGBA directly on the current layer (or mask) with before-first-touch 64×64 tile undo snapshots. "Sample all visible layers" reads the document composite (never the screen canvas) and deposits on the current layer only.</li>
+        <li><strong>Dynamics, Tips &amp; Textures:</strong> Any of 6 inputs (pressure, tilt amount, tilt direction, twist, screen-px/s speed, seeded random) can drive any of 6 settings through its own curve. Tips use backward bilinear sampling with mirror flipping for symmetry; textures are document-fixed LUTs.</li>
+        <li><strong>Stabiliser &amp; Symmetry:</strong> Pulled-string stabiliser runs in screen pixels (catch-up ON by default). Symmetry runs in document space, mirroring tilt, twist, and asymmetric tips.</li>
+        <li><strong>Known limitations (planned for 3C or later):</strong> Smudge paints onto the current layer only (not multi-layer smudging); brush settings are not persisted between visits and custom tip images cannot be imported; no selections, transforms, or fill bucket yet (Stage 3C); PNG export only; touch is ignored.</li>
+      </ul>
+    </div>
+
+    <footer id="status-bar" class="status-bar" data-testid="status-line">Initializing…</footer>
+  </div>
+
+  <div id="selftest-overlay"></div>
+
+  <script src="../shared/input/pointer-utils.js"></script>
+  <script src="../shared/display/display.js"></script>
+  <script src="../shared/view/view.js"></script>
+  <script src="../shared/replay/strokes-data.js"></script>
+  <script src="../shared/replay/recording.js"></script>
+  <script src="../shared/pressure/pipeline.js"></script>
+  <script src="../shared/colour/colour.js"></script>
+  <script src="../shared/mask/mask.js"></script>
+  <script src="../shared/compositing/blend.js"></script>
+  <script src="../shared/surface/document.js"></script>
+  <script src="../shared/compositing/tree-document.js"></script>
+  <script src="../shared/brush/dynamics.js"></script>
+  <script src="../shared/brush/smudge.js"></script>
+  <script src="../shared/brush/stroke-mods.js"></script>
+  <script src="../shared/brush/brush-engine-3b.js"></script>
+  <script src="app.js"></script>
+  <script src="selftest.js"></script>
+</body>
+</html>

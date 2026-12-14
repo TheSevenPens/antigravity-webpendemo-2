@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Stage 3B Checks Report</title>
+  <style>
+    body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:920px;margin:24px auto;padding:0 16px;color:#1c2430;line-height:1.5}
+    table{width:100%;border-collapse:collapse;margin:12px 0 24px;font-size:14px}
+    th,td{border:1px solid #d8dee6;padding:6px 10px;text-align:left}
+    th{background:#f1f5f9}
+    .pass{color:#146c36;font-weight:700}.pend{color:#8a5600;font-weight:700}
+    code{background:#eff3f8;padding:1px 5px;border-radius:4px}
+  </style>
+</head>
+<body>
+  <h1>Stage 3B: Brushes that Move Paint — Checks Report</h1>
+  <p><a href="../index.html">← Launcher</a> · <a href="index.html">Open Stage 3B App</a> · <a href="index.html?selftest">Run Self-Test</a> · <a href="perf-log.md">Performance Log</a></p>
+
+  <h2>1. Automated Script-Made Checks (6 Display Scales: 1, 1.25, 1.5, 2, 2.25, 3)</h2>
+  <table>
+    <tr><th>Check</th><th>Scope</th><th>Status</th><th>Evidence</th></tr>
+    <tr><td><code>SM1–SM5</code></td><td>Smudge strength 0 / mixing / undo, length 0.3 vs 0.9, premultiplied transparency (0 dark fringe), current vs all layers, Blender colour mixing</td><td class="pass">PASS (6 scales)</td><td><code>maxG=0</code>, <code>maxFringe=0/255</code>, <code>len0.3=[178,150,86]</code> vs <code>len0.9=[224,221,214]</code></td></tr>
+    <tr><td><code>DY1–DY4</code></td><td>Independent pairing scaling (0/16/32; 0/0.25/0.5), 1000 px/s screen-px timestamp speed, chisel tilt through 90°+flipH, seeded PRNG replay</td><td class="pass">PASS (6 scales)</td><td><code>single=1000.0, burst=1000.0</code>, <code>plain=43x5, rot90+flipH=43x5</code>, <code>sameSeedExact=true</code></td></tr>
+    <tr><td><code>ST1–ST2</code></td><td>Pulled-string stabiliser (20 px) wobble removal (&le;1 px), 20 px lag, catch-up ON vs OFF</td><td class="pass">PASS (6 scales)</td><td><code>maxYDev=0.433px</code>, <code>lag=20.00px</code>, <code>catchUp=140 / off=120</code></td></tr>
+    <tr><td><code>SY1–SY2</code></td><td>Pixel-exact mirror of lopsided tip, 90° radial, tilted pencil, tilt <code>&pi;&minus;a</code>/<code>&minus;a</code>, twist <code>&minus;twist</code>, independent smudge carriers</td><td class="pass">PASS (6 scales)</td><td><code>mirrorMaxDiff=0</code>, <code>radial90MaxDiff=0</code>, <code>pencilMaxDiff=0</code></td></tr>
+    <tr><td><code>CF3B-1, CF3B-2</code></td><td>Smudge on clipped layer &amp; mask with undo; 7-category Brush Settings panel, live smudge preview, 6-input Dynamics editor</td><td class="pass">PASS (6 scales)</td><td><code>15/15</code> across all 6 scales</td></tr>
+  </table>
+
+  <h2>2. Trusted CDP Pen Input &amp; Startup Checks</h2>
+  <table>
+    <tr><th>Check</th><th>Status</th><th>Evidence</th></tr>
+    <tr><td><code>E1–E4</code> Startup (<code>file://</code>, DevServer, GitHub Pages subpath)</td><td class="pass">PASS</td><td>Identical boot, 0 console/network errors, trusted pen ink confirmed</td></tr>
+    <tr><td><code>CDP-Stage3B</code> (6 scales)</td><td class="pass">PASS (6/6)</td><td>Trusted CDP pen smudge <code>(R227,G0,B28)</code> + 90° rotated/flipped mirror symmetry <code>(aL=255,aR=255)</code></td></tr>
+    <tr><td><code>M24</code> Fault Proofs (<code>SM1–SM5</code>, <code>DY1–DY4</code>, <code>ST1–ST2</code>, <code>SY1–SY2</code>)</td><td class="pass">PASS (13/13)</td><td>Every injected fault caught cleanly with non-zero exit</td></tr>
+  </table>
+
+  <h2>3. Real-Pen Verification</h2>
+  <p class="pend">Pending — real-pen workflow (textured tilt brush, light/firm smudge, chisel tilt/twist, stabiliser curve, mirror symmetry through rotated view) to be verified by Seven after Stage 3C.</p>
+</body>
+</html>

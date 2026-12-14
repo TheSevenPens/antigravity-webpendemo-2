@@ -12,8 +12,8 @@
   }
 
   function applyCurve(x, curve) {
-    if (ns.pressure && typeof ns.pressure.applyPressureCurve === 'function') {
-      return ns.pressure.applyPressureCurve(x, curve);
+    if (ns.pressure && typeof ns.pressure.applyCurve === 'function') {
+      return ns.pressure.applyCurve(x, curve);
     }
     const c = curve || { low: 0, high: 1, bend: 0 };
     const low = c.low || 0;

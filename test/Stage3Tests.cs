@@ -185,4 +185,188 @@ internal static class Stage3Tests
         }
         return 0;
     }
+
+    // Trusted CDP pen test for Stage 3B: smudge across red->blue AND mirrored symmetry through 90° rotated + flipped view across all 6 scales
+    public static async Task<int> RunCdpStage3BAsync(string repoRoot, string[] args)
+    {
+        double[] scales = [1.0, 1.25, 1.5, 2.0, 2.25, 3.0];
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--scales" && i + 1 < args.Length)
+                scales = args[++i].Split(',').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+        }
+
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        bool allPass = true;
+
+        foreach (var scale in scales)
+        {
+            await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: false, width: 1280, height: 800);
+            await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/stage-3b/index.html?doc=240x240", settleMs: 350);
+            await cdp.EvalAsync("window.__stage3BApp.display.readyPromise");
+            await Task.Delay(120);
+
+            // Part A: Trusted CDP Smudge stroke from red left (x=70) across boundary (x=120) into blue right (x=160)
+            var ptsA = await cdp.EvalAsync(@"(() => {
+                const app = window.__stage3BApp;
+                const C = window.PenKernel.compositing;
+                const d = new C.CompositingDocument(240, 240, { initialLayers: 1, paperVisible: true });
+                const lay = d.rootChildren[0];
+                for (let y = 0; y < 240; y++) for (let x = 0; x < 240; x++) {
+                    const o = (y * 240 + x) * 4;
+                    if (x < 120) { lay.pixels[o] = 255; lay.pixels[o+1] = 0; lay.pixels[o+2] = 0; lay.pixels[o+3] = 255; }
+                    else { lay.pixels[o] = 0; lay.pixels[o+1] = 0; lay.pixels[o+2] = 255; lay.pixels[o+3] = 255; }
+                }
+                app.replaceDocument(d, new C.CompositingHistory(d));
+                app.setBrush('smudge'); app.setBrushSize(24);
+                app.activeBrushConfig().strength = 0.8; app.activeBrushConfig().length = 0.85;
+                app.setSymmetry({ mode: 'off' });
+                app.view.fitDocument(240, 240, app.viewCanvas.width, app.viewCanvas.height);
+                app.renderViewFull();
+                const steps = [];
+                for (let i = 0; i <= 10; i++) {
+                    const dx = 80 + i * 8;
+                    const vp = app.view.docToView(dx, 120);
+                    const cp = app.display.docToClient(vp.x, vp.y);
+                    steps.push({ x: cp.x, y: cp.y });
+                }
+                return steps;
+            })()");
+
+            var arrA = ptsA.EnumerateArray().ToArray();
+            await cdp.DispatchPenAsync("mouseMoved", arrA[0].GetProperty("x").GetDouble(), arrA[0].GetProperty("y").GetDouble(), pointerType: "pen");
+            await cdp.DispatchPenAsync("mousePressed", arrA[0].GetProperty("x").GetDouble(), arrA[0].GetProperty("y").GetDouble(), button: "left", buttons: 1, clickCount: 1, force: 0.9, pointerType: "pen");
+            for (int i = 1; i < arrA.Length; i++)
+                await cdp.DispatchPenAsync("mouseMoved", arrA[i].GetProperty("x").GetDouble(), arrA[i].GetProperty("y").GetDouble(), button: "left", buttons: 1, force: 0.9, pointerType: "pen");
+            await cdp.DispatchPenAsync("mouseReleased", arrA[^1].GetProperty("x").GetDouble(), arrA[^1].GetProperty("y").GetDouble(), button: "left", buttons: 0, clickCount: 1, force: 0, pointerType: "pen");
+            await Task.Delay(50);
+
+            var resA = await cdp.EvalAsync(@"(() => {
+                const px = window.__stage3BApp.getDoc().rootChildren[0].pixels;
+                const o = (120 * 240 + 132) * 4;
+                return { r: px[o], g: px[o+1], b: px[o+2] };
+            })()");
+
+            // Part B: Trusted CDP mirrored stroke through 90° rotated + flipped view
+            var ptsB = await cdp.EvalAsync(@"(() => {
+                const app = window.__stage3BApp;
+                const C = window.PenKernel.compositing;
+                const d = new C.CompositingDocument(240, 240, { initialLayers: 1, paperVisible: true });
+                app.replaceDocument(d, new C.CompositingHistory(d));
+                app.setBrush('round'); app.setBrushSize(18);
+                app.colourState.setFgRgb(20, 40, 200); app.syncColourUI();
+                app.setSymmetry({ mode: 'mirror-h', axisX: 120, axisY: 120 });
+                app.view.zoom = 1.5; app.view.angleDeg = 90; app.view.flipH = true; app.view.flipV = false;
+                app.view.panX = app.viewCanvas.width * 0.55; app.view.panY = app.viewCanvas.height * 0.25;
+                app.renderViewFull();
+                const c0 = app.display.docToClient(app.view.docToView(60, 80).x, app.view.docToView(60, 80).y);
+                const c1 = app.display.docToClient(app.view.docToView(60, 160).x, app.view.docToView(60, 160).y);
+                return { x0: c0.x, y0: c0.y, x1: c1.x, y1: c1.y };
+            })()");
+
+            await cdp.DispatchPenAsync("mouseMoved", ptsB.GetProperty("x0").GetDouble(), ptsB.GetProperty("y0").GetDouble(), pointerType: "pen");
+            await cdp.DispatchPenAsync("mousePressed", ptsB.GetProperty("x0").GetDouble(), ptsB.GetProperty("y0").GetDouble(), button: "left", buttons: 1, clickCount: 1, force: 0.9, pointerType: "pen");
+            await cdp.DispatchPenAsync("mouseMoved", ptsB.GetProperty("x1").GetDouble(), ptsB.GetProperty("y1").GetDouble(), button: "left", buttons: 1, force: 0.9, pointerType: "pen");
+            await cdp.DispatchPenAsync("mouseReleased", ptsB.GetProperty("x1").GetDouble(), ptsB.GetProperty("y1").GetDouble(), button: "left", buttons: 0, clickCount: 1, force: 0, pointerType: "pen");
+            await Task.Delay(50);
+
+            var resB = await cdp.EvalAsync(@"(() => {
+                const px = window.__stage3BApp.getDoc().rootChildren[0].pixels;
+                const aL = px[(120 * 240 + 60) * 4 + 3];
+                const aR = px[(120 * 240 + 179) * 4 + 3];
+                return { aL, aR };
+            })()");
+
+            int smR = resA.GetProperty("r").GetInt32(), smG = resA.GetProperty("g").GetInt32(), smB = resA.GetProperty("b").GetInt32();
+            int aL = resB.GetProperty("aL").GetInt32(), aR = resB.GetProperty("aR").GetInt32();
+            bool ok = smR > 60 && smG == 0 && smB > 20 && aL > 200 && aR > 200 && Math.Abs(aL - aR) <= 5 && cdp.UncaughtExceptions.Count == 0;
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] CDP-Stage3B (scale={scale}): smudge@132=(R{smR},G{smG},B{smB}), symRot90FlipH=(aL={aL},aR={aR}), chrome={cdp.ChromeVersion}");
+            if (!ok) allPass = false;
+        }
+        return allPass ? 0 : 1;
+    }
+
+    // Stage 3B GPU speed checks: 200px charcoal tip + canvas texture AND 12-copy radial symmetry on 4000x3000 @ 2.25x
+    public static async Task<int> RunPerfStage3BAsync(string repoRoot, string[] args)
+    {
+        bool visible = true;
+        double scale = 2.25;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--headless") visible = false;
+            else if (args[i] == "--visible") visible = true;
+            else if (args[i] == "--scale" && i + 1 < args.Length) scale = double.Parse(args[++i], CultureInfo.InvariantCulture);
+        }
+
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: visible, width: 1280, height: 800);
+        await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/stage-3b/index.html?doc=4000x3000", settleMs: 500);
+        await cdp.EvalAsync("window.__stage3BApp.display.readyPromise");
+        await Task.Delay(200);
+
+        Console.WriteLine($"=== Stage 3B Extra GPU Speed (4000x3000 @ Fit, visible={visible}, scale={scale}, chrome={cdp.ChromeVersion}) ===");
+        bool allPass = true;
+
+        foreach (var (label, tip, tex, symMode, radialN, size) in new[] {
+            ("charcoal tip + canvas tex 200px", "charcoal", "canvas", "off", 6, 200),
+            ("12-copy radial symmetry (24px)", "round", "none", "radial", 12, 24),
+            ("12-copy radial symmetry (64px)", "round", "none", "radial", 12, 64)
+        })
+        {
+            var r = await cdp.EvalAsync($@"(async () => {{
+                const app = window.__stage3BApp;
+                const doc = app.getDoc();
+                for (const l of doc.layers) {{ if (l.pixels) l.pixels.fill(0); }}
+                doc.markDirty({{ x: 0, y: 0, w: doc.width, h: doc.height }});
+                app.flushDirtyDocument();
+                app.setBrush('round');
+                const cfg = app.activeBrushConfig();
+                cfg.size = {size}; cfg.tip = '{tip}'; cfg.texture = '{tex}'; cfg.textureStrength = '{tex}' === 'none' ? 0 : 0.6;
+                cfg.spacing = '{tip}' === 'charcoal' ? 0.25 : 0.2;
+                app.setSymmetry({{ mode: '{symMode}', axisX: 2000, axisY: 1500, radialCount: {radialN} }});
+                app.view.fitDocument(doc.width, doc.height, app.viewCanvas.width, app.viewCanvas.height);
+                app.renderViewFull();
+
+                const rect = app.viewCanvas.getBoundingClientRect();
+                const cx0 = rect.left + rect.width * 0.5, cy0 = rect.top + rect.height * 0.5;
+                const rx = rect.width * 0.28, ry = rect.height * 0.28;
+
+                const startAll = performance.now();
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: 860, pointerType: 'pen', isPrimary: true, clientX: cx0 + rx, clientY: cy0, buttons: 1, pressure: 0.9 }}));
+                const buckets = [{{sum:0,n:0}},{{sum:0,n:0}},{{sum:0,n:0}},{{sum:0,n:0}}];
+                const work = [];
+                let frame = 0;
+                while (performance.now() - startAll < 4000) {{
+                    await new Promise(r => requestAnimationFrame(r));
+                    const b = Math.min(3, Math.floor((performance.now() - startAll) / 1000));
+                    const f0 = performance.now();
+                    for (let k = 0; k < 3; k++) {{
+                        const ang = (frame * 2 + k * 0.67) * 0.08;
+                        const x = cx0 + Math.cos(ang) * rx;
+                        const y = cy0 + Math.sin(ang * 2) * ry;
+                        app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: 860, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, buttons: 1, pressure: 0.9 }}));
+                    }}
+                    app.flushDirtyDocument();
+                    const dt = performance.now() - f0;
+                    buckets[b].sum += dt; buckets[b].n++;
+                    work.push(dt);
+                    frame++;
+                }}
+                const u0 = performance.now();
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, pointerId: 860, pointerType: 'pen', isPrimary: true, clientX: cx0, clientY: cy0, buttons: 0, pressure: 0 }}));
+                const penUpMs = performance.now() - u0;
+                const s = work.slice().sort((a, b) => a - b);
+                return {{ secAvgs: buckets.map(x => x.n ? x.sum / x.n : 0), p95: s[Math.floor(s.length * 0.95)] || 0, penUpMs }};
+            }})()");
+
+            var secAvgs = r.GetProperty("secAvgs").EnumerateArray().Select(e => e.GetDouble()).ToArray();
+            double p95 = r.GetProperty("p95").GetDouble();
+            double penUpMs = r.GetProperty("penUpMs").GetDouble();
+            bool pass = secAvgs.All(s => s < 16.7);
+            if (!pass) allPass = false;
+            string secStr = string.Join(", ", secAvgs.Select((v, idx) => $"s{idx + 1}={v:F2}ms"));
+            Console.WriteLine($"  [{(pass ? "PASS" : "FAIL")}] {label,-34} | {secStr} | p95={p95:F2}ms | penUp={penUpMs:F1}ms");
+        }
+        return allPass ? 0 : 1;
+    }
 }

@@ -195,6 +195,9 @@
     this.tileFlags = new Uint8Array(this.tilesX * this.tilesY);
     this.touchedTiles = [];
     this.dirtyRect = { x: 0, y: 0, w: this.width, h: this.height };
+    this.dirtyTileFlags = new Uint8Array(this.tilesX * this.tilesY);
+    this.dirtyTiles = [];
+    this.dirtyAll = true;
 
     // Compiled op list + lazy per-tile 8-bit below-layer cache (GM5, GM6, M42)
     this._ops = null;
@@ -298,12 +301,53 @@
     const r = clampRect(rect, this.width, this.height);
     if (!r) return;
     this.dirtyRect = unionRect(this.dirtyRect, r);
+    if (this.dirtyAll) return;
+    if (r.x === 0 && r.y === 0 && r.w >= this.width && r.h >= this.height) {
+      this.dirtyAll = true;
+      return;
+    }
+    const tx0 = Math.floor(r.x / TILE_SIZE);
+    const ty0 = Math.floor(r.y / TILE_SIZE);
+    const tx1 = Math.floor((r.x + r.w - 1) / TILE_SIZE);
+    const ty1 = Math.floor((r.y + r.h - 1) / TILE_SIZE);
+    const txCount = this.tilesX;
+    const flags = this.dirtyTileFlags;
+    const list = this.dirtyTiles;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      const row = ty * txCount;
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const idx = row + tx;
+        if (!flags[idx]) {
+          flags[idx] = 1;
+          list.push(idx);
+        }
+      }
+    }
   };
 
   CompositingDocument.prototype.consumeDirty = function () {
     const r = this.dirtyRect;
     this.dirtyRect = null;
+    this.dirtyAll = false;
+    const flags = this.dirtyTileFlags;
+    const list = this.dirtyTiles;
+    for (let i = 0; i < list.length; i++) flags[list[i]] = 0;
+    list.length = 0;
     return r;
+  };
+
+  CompositingDocument.prototype.consumeDirtyRegion = function () {
+    const rect = this.dirtyRect;
+    if (!rect) return null;
+    const all = this.dirtyAll;
+    const tiles = all ? null : this.dirtyTiles.slice();
+    this.dirtyRect = null;
+    this.dirtyAll = false;
+    const flags = this.dirtyTileFlags;
+    const list = this.dirtyTiles;
+    for (let i = 0; i < list.length; i++) flags[list[i]] = 0;
+    list.length = 0;
+    return { rect, all, tiles };
   };
 
   CompositingDocument.prototype.markStrokeTiles = function (rect) {
@@ -512,9 +556,14 @@
       for (let py = minY; py < maxY; py++) {
         const dy = (py + 0.5) - cy;
         const dySq = dy * dy;
+        const rem = outerSq - dySq;
+        if (rem <= 0) continue;
+        const dxSpan = Math.sqrt(rem);
+        const rMinX = Math.max(minX, Math.floor(cx - dxSpan));
+        const rMaxX = Math.min(maxX, Math.ceil(cx + dxSpan));
         const rowBase = py * w;
         const texRow = texLut ? ((Math.floor(py * texInvScale) & texMask) << 8) : 0;
-        for (let px = minX; px < maxX; px++) {
+        for (let px = rMinX; px < rMaxX; px++) {
           const dx = (px + 0.5) - cx;
           const distSq = dx * dx + dySq;
           if (distSq >= outerSq) continue;
@@ -536,9 +585,14 @@
       for (let py = minY; py < maxY; py++) {
         const dy = (py + 0.5) - cy;
         const dySq = dy * dy;
+        const rem = outerSq - dySq;
+        if (rem <= 0) continue;
+        const dxSpan = Math.sqrt(rem);
+        const rMinX = Math.max(minX, Math.floor(cx - dxSpan));
+        const rMaxX = Math.min(maxX, Math.ceil(cx + dxSpan));
         const rowBase = py * w;
         const texRow = texLut ? ((Math.floor(py * texInvScale) & texMask) << 8) : 0;
-        for (let px = minX; px < maxX; px++) {
+        for (let px = rMinX; px < rMaxX; px++) {
           const dx = (px + 0.5) - cx;
           const distSq = dx * dx + dySq;
           if (distSq >= outerSq) continue;
@@ -1401,6 +1455,42 @@
         this.composeToImageData(scratch256, tx, ty, bw, bh, includePaper);
         docCtx.putImageData(scratch256, tx, ty, 0, 0, bw, bh);
       }
+    }
+    return r;
+  };
+
+  // Sparse tile-aware sync: skips untouched interior pixels and merges horizontal runs up to 256px wide!
+  CompositingDocument.prototype.syncDirtyRegionToCanvas = function (docCtx, scratch256, region, includePaper) {
+    if (!region || !region.rect) return null;
+    const r = region.rect;
+    if (region.all || !region.tiles || region.tiles.length === 0 || (region.tiles.length * TILE_SIZE * TILE_SIZE >= r.w * r.h * 0.5)) {
+      return this.syncToCanvas(docCtx, scratch256, r, includePaper);
+    }
+    const txCount = this.tilesX;
+    const w = this.width, h = this.height;
+    const tiles = region.tiles;
+    tiles.sort((a, b) => a - b);
+    const maxRun = Math.max(1, (CHUNK_SIZE / TILE_SIZE) | 0);
+    if (!this._scratchTileStrip) {
+      this._scratchTileStrip = docCtx.createImageData(CHUNK_SIZE, TILE_SIZE);
+    }
+    const strip = this._scratchTileStrip;
+    let i = 0;
+    while (i < tiles.length) {
+      const idx0 = tiles[i];
+      const ty = (idx0 / txCount) | 0;
+      const tx0 = idx0 % txCount;
+      let run = 1;
+      while (run < maxRun && i + run < tiles.length && tiles[i + run] === idx0 + run && (tx0 + run) < txCount) {
+        run++;
+      }
+      const rx = tx0 * TILE_SIZE;
+      const ry = ty * TILE_SIZE;
+      const rw = Math.min(run * TILE_SIZE, w - rx);
+      const rh = Math.min(TILE_SIZE, h - ry);
+      this.composeToImageData(strip, rx, ry, rw, rh, includePaper);
+      docCtx.putImageData(strip, rx, ry, 0, 0, rw, rh);
+      i += run;
     }
     return r;
   };

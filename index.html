@@ -122,8 +122,10 @@
         <dd><a href="https://github.com/TheSevenPens/devnotes/issues/88">TheSevenPens/devnotes#88</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/af608546610b278f7682a4c23baa09e0059ceb7d"><code>af608546610b278f7682a4c23baa09e0059ceb7d</code></a></dd>
         <dt>Stage 3 brief &amp; commit</dt>
         <dd><a href="https://github.com/TheSevenPens/devnotes/issues/95">TheSevenPens/devnotes#95</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/d59450ac55a37b35306554ab5438b90390832972"><code>d59450ac55a37b35306554ab5438b90390832972</code></a></dd>
+        <dt>Stage 4 brief &amp; commit</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/issues/99">TheSevenPens/devnotes#99</a> · <a href="https://github.com/TheSevenPens/devnotes/commit/984b0ccc6ebeec5055b6881137e1f2241a5a3b40"><code>984b0ccc6ebeec5055b6881137e1f2241a5a3b40</code></a></dd>
         <dt>Stage specs</dt>
-        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/README.md">specs/README.md</a></dd>
       </dl>
     </section>
 
@@ -302,6 +304,39 @@
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/12-transforms.md">12. Transforms</a></li>
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/13-fill.md">13. Fill</a></li>
             <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/painting-app-ui/selection-and-transform-tools.md">Selection and transform tools</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
+    <section class="stage-card" id="stage-4a">
+      <div class="stage-header">
+        <h2>Stage 4A: Documents &amp; Tabs</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: 9/9 × 6 scales + CDP 6/6 + 2×/3× Speed + All Regressions PASS</span>
+          <span class="badge warn">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Multi-document workspace with tabbed switching, revision-tracked unsaved state (including undo-to-saved and two-half save-while-painting), pixel-only New Document dialog with presets and shared app-wide memory/undo budget, Open Image as reference document + canvas/layers drag-and-drop, cross-document Eyedropper and Copy/Paste as floating transform, and empty-window state.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-4a/index.html">Open Stage 4A App</a>
+        <a class="btn" href="stage-4a/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-4a/checks-report.html">Checks Report</a>
+        <a class="btn" href="stage-4a/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-4a-done</code> (automated complete; real-pen test pending)</dd>
+        <dt>Known limitations</dt>
+        <dd>Nothing can be saved to disk yet except Export PNG (Stage 4B adds OpenRaster <code>.ora</code> save/open and crash-recovery autosave); closing the browser tab loses unsaved work with only <code>beforeunload</code>; browser-reserved shortcuts (<code>Ctrl+N</code>, <code>Ctrl+W</code>, <code>Ctrl+Tab</code>) are caught by the browser in a normal tab (use the <code>File</code>/<code>View</code> menus, tab strip, or <code>Alt+N</code>/<code>Alt+W</code>/<code>Alt+[</code>/<code>Alt+]</code>); touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/stage-4a-documents-and-tabs.md">Stage 4A: documents and tabs</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/specs/stage-4-documents.md">Stage 4 overview</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/documents/README.md">Part 4: Documents (overview)</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/build-a-pen-web-app/documents/14-documents-and-tabs.md">14. Documents and tabs</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/984b0ccc6ebeec5055b6881137e1f2241a5a3b40/docs/painting-app-ui/app-shell.md">The app shell</a></li>
           </ul>
         </dd>
       </dl>

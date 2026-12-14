@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Stage 4A Checks Report — Documents &amp; Tabs</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f7f9; color: #1c2430; line-height: 1.5; }
+    main { max-width: 960px; margin: 0 auto; padding: 28px 20px 48px; }
+    h1 { margin: 0 0 6px; }
+    .meta { color: #556170; margin: 0 0 20px; }
+    section { background: #fff; border: 1px solid #d8dee6; border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e9f0; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 600; }
+    .pass { color: #146c36; font-weight: 700; }
+    .pend { color: #8a5600; font-weight: 700; }
+    code { background: #eff3f8; padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Stage 4A Checks Report — Documents &amp; Tabs</h1>
+    <p class="meta">Guide commit <code>984b0ccc6ebeec5055b6881137e1f2241a5a3b40</code> · Brief <a href="https://github.com/TheSevenPens/devnotes/issues/99">TheSevenPens/devnotes#99</a> · <a href="../index.html">Back to Launcher</a> · <a href="index.html">Open Stage 4A App</a></p>
+
+    <section>
+      <h2>Summary (Automated vs Real Pen)</h2>
+      <table>
+        <thead><tr><th>Check Suite</th><th>Source</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>E1–E4</code> Startup (<code>file://</code>, DevServer live-reload, GitHub Pages subpath)</td><td>Headless Chromium CDP</td><td class="pass">PASS (0 errors)</td></tr>
+          <tr><td><code>DC1–DC6</code> + fault proofs, <code>WF-4A</code>, <code>MULTI-3ABC</code>, <code>PERF-4A</code></td><td>Script-made in-page self-test across 6 display scales (<code>1, 1.25, 1.5, 2, 2.25, 3</code>)</td><td class="pass">9/9 PASS × 6 scales</td></tr>
+          <tr><td><code>cdp-stage4a</code> (+ button, New Doc dialog, trusted pen Eyedropper across tabs, tab click, pen stroke)</td><td>Trusted CDP pen input across 6 display scales</td><td class="pass">6/6 PASS</td></tr>
+          <tr><td>Earlier stage regressions (<code>stage-1</code>, <code>stage-2</code>, <code>stage-3a</code>, <code>stage-3b</code>, <code>stage-3c</code>)</td><td>Script-made in-page self-tests</td><td class="pass">ALL PASS (53+52+20+15+18)</td></tr>
+          <tr><td>Real pen + tablet manual verification (A4 workflow, tab strip, dialog, cross-doc eyedropper)</td><td>Real hardware</td><td class="pend">PENDING (human test)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Stage 4A Checks (<code>DC1–DC6</code>, Workflow, Multi-Doc &amp; Speed)</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Check</th><th>Status</th><th>Evidence &amp; Fault Proof</th></tr></thead>
+        <tbody>
+          <tr><td><code>DC1</code></td><td>Unsaved follows undo history (undo to saved = clean; branch past saved stays unsaved)</td><td class="pass">PASS</td><td>Verified clean init, undo to saved, redo, undo past saved + new branch permanently unsaved until next save. Fault proof confirms naive sticky dirty flag fails DC1.</td></tr>
+          <tr><td><code>DC2</code></td><td>Painting during save leaves doc unsaved; undo to save-start makes clean</td><td class="pass">PASS</td><td><code>beginSave()</code> captures start revision; stroke during save leaves doc unsaved after <code>completeSave(token)</code>; undo restores clean state. Fault proof proves naive <code>markSaved()</code> fails DC2.</td></tr>
+          <tr><td><code>DC3</code></td><td>Per-document view/history/selection vs app-level brush/size/colour</td><td class="pass">PASS</td><td>Distinct zoom/pan/rotation/flip restored verbatim across tabs; 5 undos, fill, selection in Doc A change zero pixels/history in Doc B; brush/size/colour carry over.</td></tr>
+          <tr><td><code>DC4</code></td><td>Opening already-open file activates existing tab via <code>isSameEntry()</code></td><td class="pass">PASS</td><td>Same handle/entry brings existing tab forward without duplicating; identical filename in a different folder opens a new tab. Fault proof proves <code>.name</code> matching fails.</td></tr>
+          <tr><td><code>DC5</code></td><td>Close prompts only unsaved; Cancel &amp; failed Save keep open; right-then-left tab</td><td class="pass">PASS</td><td>Verified Cancel &amp; failed-save retention, right-then-left activation, background close keeps front tab, closing last tab shows empty window.</td></tr>
+          <tr><td><code>DC6</code></td><td>New doc limits (1–16384 whole px), shared memory budget, background undo eviction, dialog UI</td><td class="pass">PASS</td><td>Rejects 0, negative, decimal, 16385, and over-budget sizes before allocation; closing frees memory; shared undo drops background steps first; dialog shows inline error &amp; disables Create.</td></tr>
+          <tr><td><code>WF-4A</code></td><td>Full Spec 4A workflow</td><td class="pass">PASS</td><td>Empty window → A4 2480×3508 preset → open synthetic photo → Eyedropper pick → switch &amp; paint → select/copy/paste as floating layer &amp; move → close unedited photo without prompt → close painted doc prompts &amp; Cancel keeps it → unapplied transform switch guard prompts.</td></tr>
+          <tr><td><code>MULTI-3ABC</code></td><td>Stage 3A/3B/3C features in 2nd doc with 3rd behind + keys</td><td class="pass">PASS</td><td>Multiply + clipping + selection + fill in 2nd doc leave 1st &amp; 3rd untouched; <code>Alt+]</code>/<code>Alt+[</code> switch tabs; 0 hotkey conflicts.</td></tr>
+          <tr><td><code>PERF-4A</code></td><td>Switch two 4000×3000 10-layer docs &lt; 250 ms &amp; fast first stroke</td><td class="pass">PASS</td><td>Scale 1×: 191.3 / 205.8 ms (1st stroke 4.0 ms); Scale 2×: 189.6 / 185.8 ms (1st stroke 2.9 ms); Scale 3×: 183.6 / 185.5 ms (1st stroke 2.2 ms).</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

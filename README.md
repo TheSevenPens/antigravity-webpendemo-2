@@ -11,8 +11,8 @@ Built with zero runtime build step and zero npm dependencies: classic static HTM
 - **`stage-3a/`** (`stage-3a-done`) — **Stage 3A: Compositing** (17 W3C+Add blend modes, isolated & pass-through groups, clipping runs, layer/group/adjustment masks, Invert/HSL/Levels adjustments, live stroke in tree, lazy per-tile below-layer cache; *real-pen test pending*).
 - **`stage-3b/`** (`stage-3b-done`) — **Stage 3B: Brushes that move paint** (premultiplied Smudge & Blender, 6-input × 6-setting Dynamics with per-pairing curves, backward-sampled Tips, document-fixed Texture LUTs, screen-pixel Pulled-String Stabiliser, document-space Symmetry, 7-category Brush Settings panel; *real-pen test pending*).
 - **`stage-3c/`** (`stage-3c-done`, `stage-3-final`) — **Stage 3C: Selections, transforms & fill** (mask-backed Rect/Ellipse/non-zero Lasso/Polygon/Magic Wand, pen mode buttons, cached marching ants, cut/copy/paste, floating premultiplied Nearest/Bilinear/Bicubic Transforms with edge-clipping warning, non-recursive Fill Bucket with gap closing ON by default & expand, main menu bar, central hotkey registry, collapsible sidebar panels; *real-pen test pending*).
-- **`stage-4a/`** (`stage-4a-done`) — **Stage 4A: Documents & tabs** (multi-document tab strip with overflow menu, revision-based unsaved tracking including two-half save-while-painting, pixel-only New Document dialog with presets & shared app-wide memory/undo budget, Open Image as reference doc + drag-and-drop, cross-document Eyedropper & Copy/Paste as floating transform, empty-window state; *real-pen test pending*).
-- **`stage-4b/`** (`stage-4b-done`) — **Stage 4B: Saving, opening & autosave** (deterministic OpenRaster `.ora` + `pw:` namespace extensions + pre-baked fallbacks, zero-DOM ZIP & exact-alpha PNG encoder/decoder, off-thread Web Worker encoding with per-layer encode caching, FSAA `Save`/`Save as…`/`Open…`/`Open recent` + byte-identical download fallback, atomic IndexedDB autosave with Web Locks multi-tab isolation & crash recovery, `Help → Storage & Autosave…`; *real-pen test pending*).
+- **`stage-4a/`** (`stage-4a-done`) — **Stage 4A: Documents & tabs** (multi-document tab strip with overflow menu, revision-based unsaved tracking including two-half save-while-painting, pixel-only New Document dialog with presets & shared app-wide memory/undo budget, Open Image as reference doc + drag-and-drop, cross-document Eyedropper & Copy/Paste as floating transform, empty-window state; real-pen tested by Seven).
+- **`stage-4b/`** (`stage-4b-done`) — **Stage 4B: Saving, opening & autosave** (deterministic OpenRaster `.ora` + `pw:` namespace extensions + pre-baked fallbacks, zero-DOM ZIP & exact-alpha PNG encoder/decoder, off-thread Web Worker encoding with per-layer encode caching, FSAA `Save`/`Save as…`/`Open…`/`Open recent` + byte-identical download fallback, atomic IndexedDB autosave with Web Locks multi-tab isolation & crash recovery, `Help → Storage & Autosave…`; real-pen tested by Seven).
 
 ## Shared UI-Free Engine (`shared/`)
 
@@ -85,8 +85,8 @@ dotnet run --project test\PenHarness.csproj --no-build -- perf-stage3c --visible
 
 ## Real-pen testing status
 
-- **Stage 1 & Stage 2:** real-pen tested by Seven (passed).
-- **Stage 3A, 3B, 3C, 4A, 4B:** automated checks complete; **real-pen testing is `pending`** for human verification with physical drawing-tablet hardware. None of Stage 3 or Stage 4 is claimed finished until real-pen testing passes.
+- **Stage 1, Stage 2, Stage 4A, Stage 4B:** real-pen tested by Seven (passed — Stage 4A/4B verified with real pen hardware and real file save/load).
+- **Stage 3A, 3B, 3C:** automated checks complete; **real-pen testing is `pending`** for standalone Stage 3A–3C builds (Stage 4B includes all Stage 3 features).
 
 ## Attribution
 

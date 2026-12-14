@@ -313,7 +313,7 @@
         <h2>Stage 4A: Documents &amp; Tabs</h2>
         <div class="badges">
           <span class="badge ok">Automated checks: 9/9 × 6 scales + CDP 6/6 + 2×/3× Speed + All Regressions PASS</span>
-          <span class="badge warn">Real-pen test: pending</span>
+          <span class="badge ok">Real-pen test: passed (Seven)</span>
         </div>
       </div>
       <p>Multi-document workspace with tabbed switching, revision-tracked unsaved state (including undo-to-saved and two-half save-while-painting), pixel-only New Document dialog with presets and shared app-wide memory/undo budget, Open Image as reference document + canvas/layers drag-and-drop, cross-document Eyedropper and Copy/Paste as floating transform, and empty-window state.</p>
@@ -325,7 +325,7 @@
       </div>
       <dl>
         <dt>End tag</dt>
-        <dd><code>stage-4a-done</code> (automated complete; real-pen test pending)</dd>
+        <dd><code>stage-4a-done</code></dd>
         <dt>Known limitations</dt>
         <dd>Nothing can be saved to disk yet except Export PNG (Stage 4B adds OpenRaster <code>.ora</code> save/open and crash-recovery autosave); closing the browser tab loses unsaved work with only <code>beforeunload</code>; browser-reserved shortcuts (<code>Ctrl+N</code>, <code>Ctrl+W</code>, <code>Ctrl+Tab</code>) are caught by the browser in a normal tab (use the <code>File</code>/<code>View</code> menus, tab strip, or <code>Alt+N</code>/<code>Alt+W</code>/<code>Alt+[</code>/<code>Alt+]</code>); touch ignored.</dd>
         <dt>Spec</dt>
@@ -347,7 +347,7 @@
         <h2>Stage 4B: Saving, Opening &amp; Autosave</h2>
         <div class="badges">
           <span class="badge ok">Automated checks: OR1–OR8 (8/8) + SV1–SV4 (7/7 × 6 scales) + CDP Kill-Process Recovery (3/3) PASS</span>
-          <span class="badge warn">Real-pen test: pending</span>
+          <span class="badge ok">Real-pen test: passed (Seven)</span>
         </div>
       </div>
       <p>Lossless OpenRaster (<code>.ora</code>) file format with app-owned <code>pw:</code> namespace extensions and pre-baked fallbacks for other apps, zero-DOM deterministic ZIP &amp; exact-alpha PNG encoder/decoder, off-thread Web Worker encoding with per-layer encode caching, File System Access API (<code>Save</code>/<code>Save as…</code>/<code>Open…</code>/<code>Open recent</code>) + byte-identical download fallback, and atomic IndexedDB autosave with multi-tab Web Locks isolation and crash recovery.</p>
@@ -360,7 +360,7 @@
       </div>
       <dl>
         <dt>End tag</dt>
-        <dd><code>stage-4b-done</code> (automated complete; real-pen test pending)</dd>
+        <dd><code>stage-4b-done</code></dd>
         <dt>Known limitations</dt>
         <dd>Layers outside the canvas in external apps' <code>.ora</code> files are cut off on open with a warning; other apps see pre-baked fallbacks for masks/clipping and empty placeholders for adjustments (<code>mergedimage.png</code> always matches exactly); where the File System Access API is absent (Firefox/Safari), every Save triggers a new download and <code>Open recent</code> is hidden; autosave is a browser-storage crash safety net, not permanent storage; browser-reserved shortcuts (<code>Ctrl+N</code>, <code>Ctrl+W</code>, <code>Ctrl+Tab</code>) work via menus/tabs or <code>Alt+N</code>/<code>Alt+W</code>/<code>Alt+[</code>/<code>Alt+]</code>; no external ORA app (Krita/GIMP/MyPaint) was installed on the build machine for manual cross-app launch; touch ignored.</dd>
         <dt>Spec</dt>

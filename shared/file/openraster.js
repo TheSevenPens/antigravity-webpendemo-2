@@ -452,17 +452,18 @@
       return png;
     }
 
-    async function getEncodedFallback(node, baseNode, hasBaseCov) {
+    async function getEncodedFallback(node, baseNode, hasBaseCov, sharedBounds) {
       const mKey = (node.mask && node.mask.enabled) ? `${node.mask.rev || 0}` : 'none';
       const bKey = (hasBaseCov && baseNode) ? computeSubtreeRevisionKey(baseNode) : 'none';
-      const key = `fb:${node.id}:${node.pixelRev || 0}:m=${mKey}:b=${bKey}`;
+      const boxKey = sharedBounds ? `${sharedBounds.empty ? 'E' : `${sharedBounds.x},${sharedBounds.y},${sharedBounds.w},${sharedBounds.h}`}` : 'auto';
+      const key = `fb:${node.id}:${node.pixelRev || 0}:m=${mKey}:b=${bKey}:box=${boxKey}`;
       if (cache && cache.has(key)) {
         stats.reusedFallbacks++;
         return cache.get(key);
       }
       const baseCov = (hasBaseCov && baseNode) ? computeBaseCoverage(doc, baseNode) : null;
       const fbPremul = buildFallbackPremulPixels(node, baseCov);
-      const enc = await encodeCropped(fbPremul, node.width, node.height);
+      const enc = await encodeCropped(fbPremul, node.width, node.height, sharedBounds);
       stats.encodedFallbacks++;
       if (cache) cache.set(key, enc);
       return enc;
@@ -561,12 +562,13 @@
           continue;
         }
 
-        // Unknown newer-version layer type (e.g. pw:type="vector") — preserve EVERY pw:* attribute & data file byte-for-byte! (OR5)
+        // Unknown newer-version layer type (e.g. pw:type="vector" in 4B, or future types in 5A/5B) — preserve EVERY pw:* attribute & data file byte-for-byte + up-to-date pw:src-crc! (OR5, OR9)
         if (node.unknownType) {
           const ut = node.unknownType;
           const modeInfo = MODE_TO_ORA[node.blendMode || 'normal'] || MODE_TO_ORA.normal;
           const srcEnc = await getEncodedLayer(node);
           const srcPath = nextDataName('layer', 'png');
+          const srcCrc = crc32Hex(srcEnc.png);
           dataEntries.push({ name: srcPath, data: srcEnc.png });
           const attrs = [
             `name="${escapeXmlAttr(node.name)}"`,
@@ -576,6 +578,7 @@
             `x="${srcEnc.x}"`,
             `y="${srcEnc.y}"`,
             `src="${srcPath}"`,
+            `pw:src-crc="${srcCrc}"`,
             `pw:type="${escapeXmlAttr(ut.type)}"`
           ];
           if (modeInfo.pw) attrs.push(`pw:blend="${modeInfo.pw}"`);
@@ -590,7 +593,7 @@
           // Preserve every unknown pw:* attribute & any referenced files byte-for-byte!
           for (let u = 0; u < ut.attrs.length; u++) {
             const ua = ut.attrs[u];
-            if (ua.local === 'type') continue;
+            if (ua.local === 'type' || ua.local === 'src-crc') continue;
             if (ut.files && ut.files[ua.local]) {
               const fObj = ut.files[ua.local];
               const ext = (fObj.ext || 'bin');
@@ -625,9 +628,11 @@
             oraVis = 'hidden';
             pwVis = node.visible ? 'visible' : 'hidden';
           }
-          srcEnc = await getEncodedFallback(node, baseNode, isClipped && !baseHidden);
-          srcCrc = crc32Hex(srcEnc.png);
+          // PR #101: Crop BOTH copies (fallback src & pw:pixels) to the SAME box (layer's own painted bounds) so x & y place both!
           pixelsEnc = await getEncodedLayer(node);
+          const sharedBox = { x: pixelsEnc.x, y: pixelsEnc.y, w: pixelsEnc.w, h: pixelsEnc.h, empty: pixelsEnc.empty };
+          srcEnc = await getEncodedFallback(node, baseNode, isClipped && !baseHidden, sharedBox);
+          srcCrc = crc32Hex(srcEnc.png);
         } else {
           srcEnc = await getEncodedLayer(node);
         }
@@ -649,8 +654,6 @@
           const pixPath = nextDataName('pixels', 'png');
           dataEntries.push({ name: pixPath, data: pixelsEnc.png });
           attrs.push(`pw:pixels="${pixPath}"`);
-          attrs.push(`pw:pixels-x="${pixelsEnc.x}"`);
-          attrs.push(`pw:pixels-y="${pixelsEnc.y}"`);
           attrs.push(`pw:src-crc="${srcCrc}"`);
         }
         if (isClipped) attrs.push('pw:clip="true"');
@@ -950,14 +953,16 @@
             continue;
           }
 
-          // 3. Unknown newer-version layer type (e.g. pw:type="vector") — open locked & keep ALL pw:* attrs/files byte-for-byte! (OR5)
+          // 3. Unknown newer-version layer type — open locked, keep ALL pw:* attrs & zip files byte-for-byte (OR5),
+          // and if another app painted on its src (pw:src-crc mismatch -> OR9), keep BOTH: unknown layer unchanged + hidden pixel copy above!
           if (pwType) {
             const dec = await Png.decodePng(srcEntry.data);
             const ox = parseInt(getAttr(child, 'x'), 10) || 0;
             const oy = parseInt(getAttr(child, 'y'), 10) || 0;
+            const srcPremul = blitStraightToPremulCanvas(dec, ox, oy, docW, docH, name);
             const lay = C.createLayerNode(docW, docH, name);
             lay.parentId = parentId;
-            lay.pixels.set(blitStraightToPremulCanvas(dec, ox, oy, docW, docH, name));
+            lay.pixels.set(srcPremul);
             lay.visible = getAttr(child, 'visibility') !== 'hidden';
             const opVal = parseFloat(getAttr(child, 'opacity'));
             lay.opacity = Number.isFinite(opVal) ? Math.max(0, Math.min(1, opVal)) : 1;
@@ -972,9 +977,9 @@
             const preservedFiles = {};
             for (let a = 0; a < allPw.length; a++) {
               const pa = allPw[a];
-              if (pa.local === 'type' || pa.local === 'clip' || pa.local === 'blend' || pa.local === 'mask' || pa.local === 'mask-enabled') continue;
+              if (pa.local === 'type' || pa.local === 'clip' || pa.local === 'blend' || pa.local === 'mask' || pa.local === 'mask-enabled' || pa.local === 'src-crc') continue;
               preservedAttrs.push({ local: pa.local, value: pa.value });
-              if (pa.value && pa.value.startsWith('data/')) {
+              if (pa.value && (pa.value.startsWith('data/') || zip.byName.has(pa.value))) {
                 const refEntry = await requireEntry(pa.value);
                 const extMatch = /\.([a-zA-Z0-9]+)$/.exec(pa.value);
                 preservedFiles[pa.local] = {
@@ -987,6 +992,20 @@
             lay.unknownType = { type: pwType, attrs: preservedAttrs, files: preservedFiles };
             warnings.push(`Layer "${name}" has an unknown type ("${pwType}") from a newer version; opened locked and its data will be preserved on save.`);
             out.push(lay);
+
+            // OR9: If pw:src-crc is present and no longer matches src, another app painted on this layer's picture!
+            // Keep BOTH: the unknown layer unchanged (below) AND the other app's picture as a hidden pixel layer above it!
+            const utSrcCrc = getAttrNS(child, PW_NS, 'src-crc');
+            if (utSrcCrc && crc32Hex(srcEntry.data) !== utSrcCrc.toLowerCase()) {
+              const extLay = C.createLayerNode(docW, docH, `${name} (edited in another app)`);
+              extLay.parentId = parentId;
+              extLay.pixels.set(srcPremul);
+              extLay.visible = false;
+              extLay.opacity = lay.opacity;
+              extLay.blendMode = lay.blendMode;
+              out.push(extLay); // pushed AFTER lay -> immediately ABOVE lay in bottom-to-top list!
+              warnings.push(`Layer "${name}" (${pwType}) was painted on in another app; kept its original ${pwType} data unchanged and added the other app's picture as a hidden pixel layer above it.`);
+            }
             continue;
           }
 

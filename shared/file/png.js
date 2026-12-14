@@ -201,12 +201,21 @@
     return out;
   }
 
-  // Crop premultiplied layer buffer to tight non-empty bounds (or 1x1 transparent if empty) and encode as exact straight RGBA PNG!
-  async function encodeCroppedPremulLayer(premul, width, height) {
-    const bounds = findNonEmptyBounds(premul, width, height);
-    if (!bounds) {
-      const png = await encodePng(1, 1, new Uint8Array(4), 6);
-      return { png, x: 0, y: 0, w: 1, h: 1, empty: true };
+  // Crop premultiplied layer buffer to tight non-empty bounds (or optional fixedBounds so fallback & pw:pixels share one crop box!)
+  async function encodeCroppedPremulLayer(premul, width, height, fixedBounds) {
+    let bounds;
+    if (fixedBounds !== undefined) {
+      if (!fixedBounds || fixedBounds.empty) {
+        const png = await encodePng(1, 1, new Uint8Array(4), 6);
+        return { png, x: 0, y: 0, w: 1, h: 1, empty: true };
+      }
+      bounds = { x: fixedBounds.x, y: fixedBounds.y, w: fixedBounds.w, h: fixedBounds.h };
+    } else {
+      bounds = findNonEmptyBounds(premul, width, height);
+      if (!bounds) {
+        const png = await encodePng(1, 1, new Uint8Array(4), 6);
+        return { png, x: 0, y: 0, w: 1, h: 1, empty: true };
+      }
     }
     const straight = premulBufferToStraight(premul, width, height, bounds);
     const png = await encodePng(bounds.w, bounds.h, straight, 6);

@@ -515,6 +515,75 @@
         check('OR8', 'Damaged files refused cleanly (truncated, 1-bit flip CRC, missing layer, corrupt XML, wrong mimetype)',
           ok, `trunc=${rTrunc.rejected}, flip=${rFlip.rejected}, missing=${rMissing.rejected}, xml=${rBadXml.rejected}, mime=${rBadMime.rejected}`);
       }
+
+      // ==================== OR9 + PR #101 Catch-up: One crop box (no pw:pixels-x/y), disabled mask not applied, unknown pw:type edited externally keeps BOTH & reports once ====================
+      {
+        // 1. Verify one crop box on masked/clipped layer (no pw:pixels-x / pw:pixels-y written, src & pw:pixels have identical w/h!)
+        const dBox = new C.CompositingDocument(80, 80, { initialLayers: 1, paperVisible: true });
+        const layBox = dBox.rootChildren[0];
+        layBox.name = 'MaskedBox';
+        fillRect(layBox, 10, 10, 50, 50, 200, 50, 50, 255);
+        layBox.mask = new M.GrayMask(80, 80, 0);
+        // Mask only reveals bottom-right 20x20 corner [40..60), while layer pixels span [10..60)!
+        for (let y = 40; y < 60; y++) for (let x = 40; x < 60; x++) layBox.mask.data[y * 80 + x] = 255;
+        const boxSaved = await Ora.writeOra(dBox);
+        const boxZip = await Zip.readZip(boxSaved.bytes);
+        const boxXml = textDecoder.decode(boxZip.byName.get('stack.xml').data);
+        const noPixelsXY = !boxXml.includes('pw:pixels-x') && !boxXml.includes('pw:pixels-y');
+        const srcDec = await Png.decodePng(boxZip.byName.get('data/layer-1.png').data);
+        const pixDec = await Png.decodePng(boxZip.byName.get('data/pixels-2.png').data);
+        const sameCropBox = srcDec.width === 50 && srcDec.height === 50 && pixDec.width === 50 && pixDec.height === 50;
+        const boxReopened = await Ora.readOra(boxSaved.bytes);
+        const boxExact = maxByteDiff(composeFullRgba(dBox, true), composeFullRgba(boxReopened.doc, true)) === 0;
+
+        // 2. Disabled mask on layer is NOT applied to fallback (plain OpenRaster sees full unmasked red square!)
+        layBox.mask.enabled = false;
+        const disSaved = await Ora.writeOra(dBox);
+        const disPlain = await Ora.readOra(disSaved.bytes, { ignoreExtensions: true });
+        const disPlainPx = composeFullRgba(disPlain.doc, false);
+        const disabledMaskNotApplied = disPlainPx[(15 * 80 + 15) * 4] === 200 && disPlainPx[(15 * 80 + 15) * 4 + 1] === 50;
+
+        // 3. OR9: Unknown newer-version layer (pw:type="vector") whose src was painted on in another app (pw:src-crc mismatch!)
+        const vecData = textEncoder.encode('{"strokes":[[1,2],[3,4]]}');
+        const origPreview = await Png.encodePng(20, 20, new Uint8Array(20 * 20 * 4).fill(80), 6);
+        const origCrc = crc32Hex(origPreview);
+        const editedRgba = new Uint8Array(20 * 20 * 4);
+        for (let i = 0; i < editedRgba.length; i += 4) { editedRgba[i] = 10; editedRgba[i + 1] = 210; editedRgba[i + 2] = 40; editedRgba[i + 3] = 255; }
+        const editedPreview = await Png.encodePng(20, 20, editedRgba, 6);
+        const xmlOr9 = `<?xml version="1.0" encoding="UTF-8"?>
+<image version="0.0.6" w="40" h="40" xmlns:pw="${Ora.PW_NS}" pw:version="2">
+  <stack>
+    <layer name="Lines" visibility="visible" opacity="1" composite-op="svg:src-over" x="5" y="5" src="data/layer-1.png" pw:src-crc="${origCrc}" pw:type="vector" pw:data="data/vector-2.json"/>
+  </stack>
+</image>`;
+        const or9Bytes = await Zip.writeZip([
+          { name: 'mimetype', data: textEncoder.encode('image/openraster'), compress: false },
+          { name: 'stack.xml', data: textEncoder.encode(xmlOr9), compress: false },
+          { name: 'data/layer-1.png', data: editedPreview, compress: false }, // external app changed src!
+          { name: 'data/vector-2.json', data: vecData, compress: false },
+          { name: 'mergedimage.png', data: editedPreview, compress: false },
+          { name: 'Thumbnails/thumbnail.png', data: editedPreview, compress: false }
+        ]);
+
+        const open1 = await Ora.readOra(or9Bytes);
+        // Bottom = original Lines (locked, vector data preserved!), immediately ABOVE = hidden pixel layer with edited green pixels!
+        const hasTwoLayers = open1.doc.rootChildren.length === 2;
+        const vecKept = open1.doc.rootChildren[0].name === 'Lines' && open1.doc.rootChildren[0].locked === true
+          && open1.doc.rootChildren[0].unknownType && bytesEqual(open1.doc.rootChildren[0].unknownType.files.data.bytes, vecData);
+        const copyAboveHidden = open1.doc.rootChildren[1].visible === false
+          && open1.doc.rootChildren[1].pixels[(10 * 40 + 10) * 4 + 1] === 210;
+        const warnedOnce = open1.warnings.some(w => w.includes('painted on in another app'));
+
+        // Re-save -> brings pw:src-crc up to date -> re-opening does NOT report the same edit again!
+        const resavedOr9 = await Ora.writeOra(open1.doc);
+        const open2 = await Ora.readOra(resavedOr9.bytes);
+        const notReportedAgain = !open2.warnings.some(w => w.includes('painted on in another app')) && open2.doc.rootChildren.length === 2;
+
+        const ok = noPixelsXY && sameCropBox && boxExact && disabledMaskNotApplied
+          && hasTwoLayers && vecKept && copyAboveHidden && warnedOnce && notReportedAgain;
+        check('OR9', 'PR #101: one crop box (no pw:pixels-x/y), disabled mask ignored in fallback, OR9 unknown layer edited externally keeps both & reports once',
+          ok, `oneBox=${noPixelsXY}/${sameCropBox}/${boxExact}, disMask=${disabledMaskNotApplied}, or9(2L=${hasTwoLayers},vec=${vecKept},copy=${copyAboveHidden},warn=${warnedOnce},noRepeat=${notReportedAgain})`);
+      }
     } catch (err) {
       check('ERR', 'Uncaught exception during format selftest', false, String(err && err.stack || err));
     }

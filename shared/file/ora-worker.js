@@ -14,7 +14,7 @@ self.onmessage = async function (ev) {
     }
     if (msg.op === 'encodeCroppedPremul') {
       const premul = new Uint8ClampedArray(msg.buffer);
-      const res = await Png.encodeCroppedPremulLayer(premul, msg.width, msg.height);
+      const res = await Png.encodeCroppedPremulLayer(premul, msg.width, msg.height, msg.fixedBounds);
       const buf = res.png.buffer;
       self.postMessage({ id, ok: true, result: { pngBuffer: buf, x: res.x, y: res.y, w: res.w, h: res.h, empty: res.empty } }, [buf]);
       return;

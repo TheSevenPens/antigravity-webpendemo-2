@@ -58,16 +58,16 @@
       artificialDelayMs: 0,
 
       // Copy premultiplied layer pixels at snapshot moment and transfer copy to worker (safe while artist keeps painting!)
-      async encodeCroppedPremulLayer(premulPixels, width, height, delayMs) {
+      async encodeCroppedPremulLayer(premulPixels, width, height, delayMs, fixedBounds) {
         const dMs = delayMs !== undefined ? delayMs : client.artificialDelayMs;
         // Snapshot copy right now so live strokes on main thread cannot mutate bytes mid-encode!
         const copy = new Uint8ClampedArray(premulPixels);
         if (usingWorker && worker) {
-          const res = await sendToWorker({ op: 'encodeCroppedPremul', buffer: copy.buffer, width, height, artificialDelayMs: dMs }, [copy.buffer]);
+          const res = await sendToWorker({ op: 'encodeCroppedPremul', buffer: copy.buffer, width, height, fixedBounds, artificialDelayMs: dMs }, [copy.buffer]);
           return { png: new Uint8Array(res.pngBuffer), x: res.x, y: res.y, w: res.w, h: res.h, empty: res.empty };
         }
         if (dMs > 0) await new Promise(r => setTimeout(r, dMs));
-        return Png.encodeCroppedPremulLayer(copy, width, height);
+        return Png.encodeCroppedPremulLayer(copy, width, height, fixedBounds);
       },
 
       async encodePng(rawPixels, width, height, colorType, delayMs) {

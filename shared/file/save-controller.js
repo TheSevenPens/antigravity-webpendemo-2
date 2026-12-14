@@ -35,7 +35,7 @@
     const delayMs = opts.artificialDelayMs || 0;
     const res = await Ora.writeOra(session.doc, {
       encodeCache: session.encodeCache,
-      encodeLayerFn: (premul, w, h) => workerClient.encodeCroppedPremulLayer(premul, w, h, delayMs),
+      encodeLayerFn: (premul, w, h, fixedBounds) => workerClient.encodeCroppedPremulLayer(premul, w, h, delayMs, fixedBounds),
       encodeMaskFn: (data, w, h) => workerClient.encodePng(data, w, h, 0, delayMs),
       encodeRgbaFn: (data, w, h) => workerClient.encodePng(data, w, h, 6, 0),
       onProgress: opts.onProgress

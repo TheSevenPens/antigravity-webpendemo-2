@@ -52,7 +52,7 @@
         spacing: 0.25,
         flow: 0.04,
         rateHz: 60,
-        airbrushTimed: true,
+        airbrushTimed: false,
         minWidth: 6,
         taper: 0,
         angleDeg: 0,
@@ -521,7 +521,7 @@
       this.carry += remaining;
     }
 
-    if (cfg.id === 'airbrush' && cfg.airbrushTimed !== false && docPt.timeMs !== undefined) {
+    if (cfg.id === 'airbrush' && Boolean(cfg.airbrushTimed) && docPt.timeMs !== undefined) {
       this.advanceAirbrushClock(docPt.timeMs, pt);
     }
     this.lastPt = pt;
@@ -545,7 +545,7 @@
     });
     if (!stabPt) {
       // String is slack; still tick airbrush clock if held still and timed mode is enabled
-      if (this.config.id === 'airbrush' && this.config.airbrushTimed !== false && sample.timeMs !== undefined) {
+      if (this.config.id === 'airbrush' && Boolean(this.config.airbrushTimed) && sample.timeMs !== undefined) {
         this.advanceAirbrushClock(sample.timeMs);
       }
       return;
@@ -556,7 +556,7 @@
   };
 
   BrushEngine3B.prototype.advanceAirbrushClock = function (nowMs, ptOverride) {
-    if (!this.active || !this.config || this.config.id !== 'airbrush' || this.config.airbrushTimed === false) return 0;
+    if (!this.active || !this.config || this.config.id !== 'airbrush' || !this.config.airbrushTimed) return 0;
     const pt = ptOverride || this.lastPt;
     if (!pt) return 0;
     const interval = 1000 / Math.max(1, this.config.rateHz || 60);
@@ -626,6 +626,12 @@
       w: Math.min(this.doc.width, Math.ceil(maxX)) - Math.max(0, Math.floor(minX)),
       h: Math.min(this.doc.height, Math.ceil(maxY)) - Math.max(0, Math.floor(minY))
     };
+    this.lastStrokeTotalTileCount = this.doc.touchedTiles ? this.doc.touchedTiles.length : 0;
+    const tSize = 256;
+    const tx0 = Math.floor(tailRect.x / tSize), ty0 = Math.floor(tailRect.y / tSize);
+    const tx1 = Math.floor(Math.max(tailRect.x, tailRect.x + tailRect.w - 1) / tSize);
+    const ty1 = Math.floor(Math.max(tailRect.y, tailRect.y + tailRect.h - 1) / tSize);
+    this.lastEndTaperTileCount = (tailRect.w > 0 && tailRect.h > 0) ? ((tx1 - tx0 + 1) * (ty1 - ty0 + 1)) : 0;
     this.doc.clearStrokeRect(tailRect, true);
 
     // Re-stamp only dabs whose padded bbox overlaps tailRect (typically just the tail + nearby crossings!)

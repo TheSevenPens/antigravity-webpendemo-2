@@ -56,7 +56,10 @@
   const menuLayerGroupBtn = document.getElementById('menu-layer-group-btn');
   const menuLayerDupBtn = document.getElementById('menu-layer-dup-btn');
   const menuLayerMaskBtn = document.getElementById('menu-layer-mask-btn');
+  const menuLayerClipBtn = document.getElementById('menu-layer-clip-btn');
+  const menuLayerClipChk = document.getElementById('menu-layer-clip-chk');
   const menuLayerDelBtn = document.getElementById('menu-layer-del-btn');
+  const tabUnsavedDot = document.getElementById('tab-unsaved-dot');
   const menuLayerAdjBtns = document.querySelectorAll('[data-menu-adj]');
   const selAntsLabel = document.getElementById('sel-ants-label');
   const menuFitBtn = document.getElementById('menu-fit-btn');
@@ -629,7 +632,7 @@
     bsSpacing.value = bsSpacingNum.value = String(Math.round((cfg.spacing || 0.15) * 100));
     bsMinw.value = bsMinwNum.value = String(cfg.minWidth || 0);
     const isAir = cfg.id === 'airbrush';
-    const airTimed = cfg.airbrushTimed !== false;
+    const airTimed = Boolean(cfg.airbrushTimed);
     airbrushModeRow.style.display = isAir ? 'flex' : 'none';
     airbrushTimedCb.checked = airTimed;
     bsAirbrushTimedRow.style.display = isAir ? 'flex' : 'none';
@@ -918,6 +921,7 @@
   function updateUndoButtons() {
     undoBtn.disabled = !history.canUndo();
     redoBtn.disabled = !history.canRedo();
+    if (tabUnsavedDot) tabUnsavedDot.classList.toggle('visible', Boolean(history.hasUnsavedChanges));
   }
 
   // ==================== BLEND MODE GROUPED MENU WITH LIVE HOVER PREVIEW ====================
@@ -1315,12 +1319,19 @@
 
     const blendSupported = Boolean(active && (active.kind === 'layer' || (active.kind === 'group' && active.isolated)));
     blendMenuBtn.disabled = !blendSupported;
+    blendMenuBtn.title = !active ? 'No active layer'
+      : active.kind === 'adjustment' ? 'Adjustment layers have no blend mode of their own'
+      : (active.kind === 'group' && !active.isolated) ? 'Pass-through groups have no blend mode of their own'
+      : 'Blend mode (hover to preview)';
     blendMenuLabel.textContent = !active ? '—'
       : active.kind === 'adjustment' ? 'Adjustment'
       : (active.kind === 'group' && !active.isolated) ? 'Pass-through'
       : (B.BLEND_MODE_LABELS[active.blendMode] || active.blendMode);
 
-    clipToggleBtn.disabled = !active;
+    const clipCheck = active ? doc.canClipNode(active.id) : { ok: false, reason: 'No active layer' };
+    const clipDisabled = !active || (!active.clipped && !clipCheck.ok);
+    clipToggleBtn.disabled = clipDisabled;
+    clipToggleBtn.title = clipDisabled ? clipCheck.reason : 'Clip to layer or isolated group below';
     clipToggleBtn.classList.toggle('active', Boolean(active && active.clipped));
 
     const hasMask = Boolean(active && active.mask);
@@ -1476,6 +1487,14 @@
   function syncMenuItemStates() {
     updateSelectMenuState();
     editPasteBtn.disabled = !clipboard;
+    const active = doc.getActiveLayer();
+    if (menuLayerClipBtn) {
+      const clipCheck = active ? doc.canClipNode(active.id) : { ok: false, reason: 'No active layer' };
+      const clipDisabled = !active || (!active.clipped && !clipCheck.ok);
+      menuLayerClipBtn.disabled = clipDisabled;
+      menuLayerClipBtn.title = clipDisabled ? clipCheck.reason : 'Clip to layer or isolated group below';
+      if (menuLayerClipChk) menuLayerClipChk.textContent = (active && active.clipped) ? '✓' : '';
+    }
     if (selAntsLabel) selAntsLabel.textContent = selection.visible ? 'Hide Marching Ants' : 'Show Marching Ants';
     if (menuFlipHChk) menuFlipHChk.textContent = view.flipH ? '✓' : '';
     if (menuFlipVChk) menuFlipVChk.textContent = view.flipV ? '✓' : '';
@@ -1539,6 +1558,7 @@
   menuLayerGroupBtn.addEventListener('click', () => layerGroupBtn.click());
   menuLayerDupBtn.addEventListener('click', () => layerDupBtn.click());
   menuLayerMaskBtn.addEventListener('click', () => layerMaskBtn.click());
+  if (menuLayerClipBtn) menuLayerClipBtn.addEventListener('click', () => clipToggleBtn.click());
   menuLayerDelBtn.addEventListener('click', () => layerDelBtn.click());
   menuLayerAdjBtns.forEach(btn => btn.addEventListener('click', () => {
     history.addAdjustmentAboveActive(btn.getAttribute('data-menu-adj'));
@@ -1886,6 +1906,7 @@
     if (stabiliserState.lengthPx > 0) parts.push(`Stab ${Math.round(stabiliserState.lengthPx)}px`);
     if (symmetryState.mode !== 'off') parts.push(symmetryState.mode === 'radial' ? `Sym ${symmetryState.radialCount}×` : `Sym ${symmetryState.mode}`);
     parts.push((active ? `"${active.name}"` : 'none') + (active && active.kind === 'layer' ? ` [${B.BLEND_MODE_LABELS[active.blendMode] || active.blendMode}]` : ''));
+    parts.push('undo ' + (history.totalBytes / (1024 * 1024)).toFixed(1) + ' MB');
     parts.push('doc ' + doc.width + '×' + doc.height);
     statusBar.textContent = parts.join(' · ');
   }
@@ -2153,6 +2174,7 @@
   function handlePaintSample(ev, isDown, isUp) {
     const s = sampleFromEvent(ev, isUp);
     if (isDown) {
+      if (eKeyHoldState) eKeyHoldState.drewWhileHeld = true;
       const isPenEraserEnd = s.eraser;
       const strokeCfg = isPenEraserEnd ? brushConfigs.eraser : activeBrushConfig();
       const willErase = isPenEraserEnd || strokeCfg.id === 'eraser' || (!strokeCfg.isSmudge && eraseMode);
@@ -2525,17 +2547,18 @@
   function stepBrushSize(dir) {
     const cfg = activeBrushConfig();
     const cur = cfg.size;
-    let delta;
-    if (dir < 0) {
-      delta = cur <= 10 ? 1 : cur <= 20 ? 2 : cur <= 60 ? 5 : cur <= 120 ? 10 : 20;
-    } else {
-      delta = cur < 10 ? 1 : cur < 20 ? 2 : cur < 60 ? 5 : cur < 120 ? 10 : 20;
-    }
-    cfg.size = Math.max(1, Math.min(200, Math.round(cur + dir * delta)));
+    // Proportional step (~12%, reversible, minimum 1 px): fine at 3 px, brisk at 200 px
+    const factor = 1.12;
+    const raw = dir > 0 ? Math.max(cur + 1, Math.round(cur * factor)) : Math.min(cur - 1, Math.round(cur / factor));
+    cfg.size = Math.max(1, Math.min(200, raw));
     syncBrushControls();
     drawPersistentOverlay();
   }
   function toggleCanvasOnly() { shell.classList.toggle('canvas-only'); }
+
+  // Tap-or-hold state for E (Eraser): tap (<250 ms, nothing drawn) toggles Eraser; hold (>=250 ms or stroke drawn) erases temporarily then restores previous tool/brush
+  const ERASER_HOLD_MS = 250;
+  let eKeyHoldState = null;
 
   // ==================== CENTRAL COMMAND & HOTKEY REGISTRY ====================
   const hotkeys = new HK.HotkeyRegistry();
@@ -2624,7 +2647,44 @@
   hotkeys.registerAll([
     // Tools, Brush & Colour
     { id: 'tool.brush', category: 'Tools & Brush', label: 'Brush tool', shortcut: 'b', run: () => { if (currentBrushId === 'eraser') selectBrush(lastPaintBrushId); setTool('brush'); } },
-    { id: 'brush.eraser', category: 'Tools & Brush', label: 'Eraser brush', shortcut: 'e', run: () => { selectBrush('eraser'); setTool('brush'); } },
+    {
+      id: 'brush.eraser',
+      category: 'Tools & Brush',
+      label: 'Eraser (tap to toggle, hold to erase)',
+      shortcut: 'e',
+      run: ev => {
+        if (ev && ev.repeat) return true;
+        if (!eKeyHoldState) {
+          eKeyHoldState = {
+            downMs: performance.now(),
+            drewWhileHeld: false,
+            prevTool: activeTool,
+            prevBrushId: currentBrushId,
+            wasAlreadyEraser: activeTool === 'brush' && currentBrushId === 'eraser'
+          };
+          if (!eKeyHoldState.wasAlreadyEraser) {
+            selectBrush('eraser');
+            setTool('brush');
+          }
+        }
+        return true;
+      },
+      onKeyUp: () => {
+        const st = eKeyHoldState;
+        eKeyHoldState = null;
+        if (!st) return;
+        const heldMs = performance.now() - st.downMs;
+        if (st.drewWhileHeld || heldMs >= ERASER_HOLD_MS) {
+          if (!st.wasAlreadyEraser) {
+            selectBrush(st.prevBrushId);
+            setTool(st.prevTool);
+          }
+        } else if (st.wasAlreadyEraser) {
+          selectBrush(lastPaintBrushId);
+          setTool('brush');
+        }
+      }
+    },
     { id: 'tool.select', category: 'Tools & Brush', label: 'Select tool (last shape)', shortcut: 's', run: () => setTool('select') },
     { id: 'tool.fill', category: 'Tools & Brush', label: 'Fill Bucket tool', shortcut: 'g', run: () => setTool('fill') },
     { id: 'tool.eyedropper', category: 'Tools & Brush', label: 'Eyedropper tool', shortcut: 'i', run: () => setTool('eyedropper') },

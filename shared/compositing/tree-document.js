@@ -260,6 +260,23 @@
     return this.rootChildren[0] || null;
   };
 
+  CompositingDocument.prototype.canClipNode = function (id) {
+    const info = this.findNodeInfo(id);
+    if (!info) return { ok: false, base: null, reason: 'No active layer' };
+    const list = info.list;
+    let j = info.index - 1;
+    while (j >= 0 && list[j].clipped) j--;
+    if (j < 0) return { ok: false, base: null, reason: 'No layer below to clip to' };
+    const base = list[j];
+    if (base.kind === 'layer' || (base.kind === 'group' && base.isolated)) {
+      return { ok: true, base, reason: '' };
+    }
+    if (base.kind === 'adjustment') {
+      return { ok: false, base: null, reason: 'Cannot clip to an adjustment layer (it has no pixels)' };
+    }
+    return { ok: false, base: null, reason: 'Cannot clip to a pass-through group (it has no picture of its own)' };
+  };
+
   CompositingDocument.prototype.getAllNodesFlat = function () {
     const out = [];
     function walk(arr, depth, parentVis, parentLock) {
@@ -398,7 +415,7 @@
         }
 
         if (node.clipped) {
-          if (clipBaseHidden) continue; // Hidden base hides all clipped layers above it (GM2)
+          if (clipBaseHidden || clipBaseNode === null) continue; // Hidden base or invalid base (adjustment/pass-through) hides clipped layers (GM2)
         } else {
           clipBaseHidden = false;
           clipBaseNode = null;

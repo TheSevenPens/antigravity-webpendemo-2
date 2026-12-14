@@ -489,20 +489,144 @@
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         const closedOnEsc = !backdrop.classList.contains('open');
 
-        // 'e' switches to Brush + Eraser (even from Fill); 'b' returns to previous painting brush (Pencil)
+        // 'e' tap-to-toggle AND hold-to-erase; 'b' restores previous paint brush
+        const dE = new C.CompositingDocument(100, 100, { initialLayers: 1, paperVisible: true });
+        fillRect(dE.rootChildren[0], 0, 0, 100, 100, 200, 40, 40, 255);
+        app.replaceDocument(dE, new C.CompositingHistory(dE));
+        app.view.fitDocument(dE.width, dE.height, app.viewCanvas.width, app.viewCanvas.height);
+        app.renderViewFull();
         app.setBrush('pencil');
         app.setTool('fill');
+        // Quick tap E -> switches to Brush + Eraser and stays
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'e', bubbles: true }));
         const eraserActivated = app.getTool() === 'brush' && app.getBrushId() === 'eraser';
+        // Second quick tap E -> toggles back to Pencil
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'e', bubbles: true }));
+        const secondTapRestored = app.getTool() === 'brush' && app.getBrushId() === 'pencil';
+        // Quick tap E then B -> also restores Pencil
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'e', bubbles: true }));
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true }));
         const restoredPencil = app.getTool() === 'brush' && app.getBrushId() === 'pencil';
+        // Hold E + draw stroke + release E -> erases pixels and restores Pencil!
+        const vc = app.view.docToView(50, 50);
+        const cr = app.viewCanvas.getBoundingClientRect();
+        const cx = cr.left + (vc.x / app.viewCanvas.width) * cr.width;
+        const cy = cr.top + (vc.y / app.viewCanvas.height) * cr.height;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+        app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 88, pointerType: 'pen', isPrimary: true, button: 0, buttons: 1, pressure: 0.9, clientX: cx, clientY: cy, bubbles: true }));
+        app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 88, pointerType: 'pen', isPrimary: true, button: 0, buttons: 1, pressure: 0.9, clientX: cx + 10, clientY: cy, bubbles: true }));
+        app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 88, pointerType: 'pen', isPrimary: true, button: 0, buttons: 0, pressure: 0, clientX: cx + 10, clientY: cy, bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'e', bubbles: true }));
+        const holdErased = dE.rootChildren[0].pixels[(50 * 100 + 50) * 4 + 3] < 200;
+        const holdRestored = app.getTool() === 'brush' && app.getBrushId() === 'pencil';
         const eraserTooltipSynced = document.querySelector('[data-brush="eraser"]').title.includes('(E)');
+        const airbrushDefaultOff = B3.createDefaultBrushConfigs3B().airbrush.airbrushTimed === false;
 
         const ok = zeroConflicts && counts.commands >= 33 && conflictDetected && domSynced
           && opened && totalRows === expectedRows && filteredRows === 1 && stayedBrushWhileTyping && closedOnEsc
-          && eraserActivated && restoredPencil && eraserTooltipSynced;
-        check('UI-3C-4', 'Central HotkeyRegistry (0 conflicts, fault-checked detector, DOM sync, E->Eraser/B->Brush, Help -> Keyboard Shortcuts dialog)',
-          ok, `cmds=${counts.commands}, conflicts=${counts.conflicts}, faultDetect=${conflictDetected}, domSync=${domSynced}, e=${eraserActivated}, b=${restoredPencil}, rows=${totalRows}/${expectedRows}, filter=${filteredRows}, escClose=${closedOnEsc}`);
+          && eraserActivated && secondTapRestored && restoredPencil && holdErased && holdRestored && eraserTooltipSynced && airbrushDefaultOff;
+        check('UI-3C-4', 'HotkeyRegistry (0 conflicts, DOM sync, E tap-or-hold, B restore, Airbrush default off, Shortcuts modal)',
+          ok, `cmds=${counts.commands}, conflicts=${counts.conflicts}, tap=${eraserActivated}/${secondTapRestored}, hold=${holdErased}/${holdRestored}, b=${restoredPencil}, airOff=${airbrushDefaultOff}, rows=${totalRows}/${expectedRows}`);
+      }
+      {
+        // UI-3C-5: Step 1 Catch-Up checks — Tab strip + canvas stillness, GM2 invalid clipping bases, SM2 length=0, Clear-on-mask, PF8 structural end-taper, PF9 structural 12-copy symmetry
+        const canvasRectBefore = app.viewCanvas.getBoundingClientRect();
+        app.setTool('select');
+        const rSel = app.viewCanvas.getBoundingClientRect();
+        app.setTool('fill');
+        const rFill = app.viewCanvas.getBoundingClientRect();
+        app.setTool('brush');
+        const rBrush = app.viewCanvas.getBoundingClientRect();
+        const canvasStill = Math.abs(canvasRectBefore.top - rSel.top) < 0.5 && Math.abs(canvasRectBefore.top - rFill.top) < 0.5 && Math.abs(canvasRectBefore.top - rBrush.top) < 0.5;
+        const hasTabStrip = Boolean(document.querySelector('.tab-strip .doc-tab'));
+
+        // GM2: Adjustment & pass-through group cannot be clipping bases; layer clipped above them is NOT shown & Clip UI disabled!
+        const dG = new C.CompositingDocument(60, 60, { initialLayers: 1, paperVisible: true });
+        const hG = new C.CompositingHistory(dG);
+        const adj = hG.addAdjustmentAboveActive('invert');
+        const overAdj = hG.addLayerAboveActive('OverAdj');
+        fillRect(overAdj, 10, 10, 20, 20, 255, 0, 0, 255);
+        const canClipOverAdj = dG.canClipNode(overAdj.id).ok;
+        overAdj.clipped = true;
+        dG.invalidateStructure();
+        const pxAdj = dG.sampleCompositePixel(15, 15, true);
+        // Should NOT show red (clipped to adjustment has no base -> not shown!)
+        const adjClipHidden = pxAdj && pxAdj[0] < 30; // inverted white paper = black (0), not red (255)!
+        // Pass-through group cannot be a base either
+        const ptBase = hG.addLayerAboveActive('PtChild');
+        const ptGrp = hG.wrapActiveInGroup();
+        ptGrp.isolated = false;
+        dG.activeLayerId = ptGrp.id;
+        const overPt = hG.addLayerAboveActive('OverPt');
+        const canClipOverPt = dG.canClipNode(overPt.id).ok;
+        app.replaceDocument(dG, hG);
+        dG.activeLayerId = overPt.id;
+        app.renderLayersPanel(false);
+        const clipBtnDisabledOverPt = document.getElementById('clip-toggle-btn').disabled;
+
+        // Clear on mask resets mask to white (255) in 1 undo step
+        const dM = new C.CompositingDocument(40, 40, { initialLayers: 1 });
+        const hM = new C.CompositingHistory(dM);
+        const layM = dM.rootChildren[0];
+        hM.addMask(layM.id);
+        layM.mask.fill(0);
+        dM.paintTarget = 'mask';
+        hM.clearActive();
+        const maskResetWhite = layM.mask.data[20 * 40 + 20] === 255;
+        hM.undo();
+        const maskUndoRestored = layM.mask.data[20 * 40 + 20] === 0;
+
+        // SM2 extended: length=0, strength=1.0 moves colour at most one dab width (pickup before put-down!)
+        const dS = new C.CompositingDocument(200, 60, { initialLayers: 1 });
+        fillRect(dS.rootChildren[0], 0, 0, 40, 60, 255, 0, 0, 255);
+        fillRect(dS.rootChildren[0], 40, 0, 160, 60, 0, 0, 255, 255);
+        const engS = new B3.BrushEngine3B(dS, null);
+        const smCfg = B3.createDefaultBrushConfigs3B().smudge;
+        smCfg.size = 20; smCfg.strength = 1.0; smCfg.length = 0.0; smCfg.spacing = 0.2;
+        const smPts = [];
+        for (let i = 0; i <= 40; i++) smPts.push({ x: 20 + i * 3.5, y: 30, screenX: 20 + i * 3.5, screenY: 30, pressure: 1, timeMs: i * 10 });
+        engS.playStroke(smPts, smCfg, { color: { r: 0, g: 0, b: 0 } });
+        // At x=90 (50 px past the red/blue border, > 2x dab width), red must NOT have been dragged there at length=0!
+        const redAt90 = dS.rootChildren[0].pixels[(30 * 200 + 90) * 4];
+        const sm2Len0Ok = redAt90 === 0;
+
+        // PF8 structural + pen-up timing: long smoothed stroke with end-taper touches only tail tiles on pen-up (< 150ms)
+        const dP8 = new C.CompositingDocument(4000, 3000, { initialLayers: 1 });
+        const eng8 = new B3.BrushEngine3B(dP8, null);
+        const cfg8 = B3.createDefaultBrushConfigs3B().round;
+        cfg8.size = 40; cfg8.taper = 0.25; cfg8.positionSmoothing = 0.65;
+        eng8.begin({ x: 200, y: 500, screenX: 200, screenY: 500, pressure: 0.8, timeMs: 0 }, cfg8, { color: { r: 0, g: 0, b: 0 } });
+        for (let i = 1; i <= 80; i++) {
+          eng8.move({ x: 200 + i * 42, y: 500 + Math.sin(i * 0.2) * 300, screenX: 200 + i * 42, screenY: 500 + Math.sin(i * 0.2) * 300, pressure: 0.8, timeMs: i * 8 });
+        }
+        const tUp0 = performance.now();
+        eng8.end({ x: 3560, y: 500, screenX: 3560, screenY: 500, pressure: 0, timeMs: 650 });
+        const penUpMs = performance.now() - tUp0;
+        const pf8Ok = penUpMs < 150 && eng8.lastStrokeTotalTileCount > 10 && eng8.lastEndTaperTileCount > 0 && eng8.lastEndTaperTileCount < eng8.lastStrokeTotalTileCount;
+
+        // PF9 structural: 12-copy radial symmetry around edge of 4000x3000 produces sparse dirtyTiles << dirtyRect area
+        const dP9 = new C.CompositingDocument(4000, 3000, { initialLayers: 1 });
+        dP9.consumeDirty(); // clear initial full-document dirty flag from constructor
+        const eng9 = new B3.BrushEngine3B(dP9, null);
+        const cfg9 = B3.createDefaultBrushConfigs3B().round;
+        cfg9.size = 24;
+        const sym9 = { mode: 'radial', axisX: 2000, axisY: 1500, radialCount: 12 };
+        eng9.begin({ x: 3200, y: 1500, screenX: 3200, screenY: 1500, pressure: 1, timeMs: 0 }, cfg9, { color: { r: 0, g: 0, b: 0 }, symmetry: sym9 });
+        eng9.move({ x: 3200, y: 1515, screenX: 3200, screenY: 1515, pressure: 1, timeMs: 16 });
+        const reg9 = dP9.consumeDirtyRegion();
+        eng9.end({ x: 3200, y: 1515, screenX: 3200, screenY: 1515, pressure: 0, timeMs: 32 });
+        const rectArea9 = reg9 && reg9.rect ? (reg9.rect.w * reg9.rect.h) : 1;
+        const tilesArea9 = reg9 && reg9.tiles ? (reg9.tiles.length * C.TILE_SIZE * C.TILE_SIZE) : rectArea9;
+        const pf9Ratio = tilesArea9 / Math.max(1, rectArea9);
+        const pf9Ok = Boolean(reg9 && !reg9.all && reg9.tiles && reg9.tiles.length > 0 && pf9Ratio < 0.25);
+
+        const ok = canvasStill && hasTabStrip && !canClipOverAdj && adjClipHidden && !canClipOverPt && clipBtnDisabledOverPt
+          && maskResetWhite && maskUndoRestored && sm2Len0Ok && pf8Ok && pf9Ok;
+        check('UI-3C-5', 'Step 1 catch-up (tab strip, canvas still, GM2 clip bases, mask clear, SM2 len=0, PF8 tail tiles, PF9 sparse symmetry)',
+          ok, `still=${canvasStill}, tab=${hasTabStrip}, gm2=${!canClipOverAdj}/${adjClipHidden}/${!canClipOverPt}/${clipBtnDisabledOverPt}, maskClr=${maskResetWhite}/${maskUndoRestored}, sm2L0=${redAt90}, pf8=${penUpMs.toFixed(1)}ms(${eng8.lastEndTaperTileCount}/${eng8.lastStrokeTotalTileCount}tiles), pf9Ratio=${(pf9Ratio*100).toFixed(1)}%`);
       }
     } catch (err) {
       check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));

@@ -476,4 +476,164 @@ internal static class Stage2Tests
 
         return 0;
     }
+
+    // PF8 ("Big brushes", performance.md):
+    // Every brush at its largest size (200px) on 4000x3000 at Fit (2.25x scale):
+    // - Fast figure-8 for 4 seconds (pencil upright AND leaning 65 deg)
+    // - Long end taper (120px) + strong smoothing (0.85) at max size
+    // - Airbrush held still for 3 seconds at max size
+    // Pass criterion: each second's average frame work < 16.7 ms! Reports each second, p95, and pen-up frame.
+    public static async Task<int> RunPf8Async(string repoRoot, string[] args)
+    {
+        string relPath = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "stage-2/index.html";
+        bool visible = true;
+        double scale = 2.25;
+        string[]? customBrushes = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--headless") visible = false;
+            else if (args[i] == "--visible") visible = true;
+            else if (args[i] == "--scale" && i + 1 < args.Length) scale = double.Parse(args[++i], CultureInfo.InvariantCulture);
+            else if (args[i] == "--brushes" && i + 1 < args.Length) customBrushes = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: visible, width: 1280, height: 800);
+        await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/{relPath.TrimStart('/')}?doc=4000x3000", settleMs: 500);
+        await cdp.EvalAsync("(window.__stage3App || window.__stage2App).display.readyPromise");
+        await Task.Delay(200);
+
+        Console.WriteLine($"=== PF8 Big Brushes ({relPath}, 4000x3000 @ Fit, visible={visible}, scale={scale}, chrome={cdp.ChromeVersion}) ===");
+        bool allPass = true;
+
+        async Task RunFigure8(string label, string brushId, int size, int tiltDeg, int taperPx, double posSmooth, bool stillMode, int durationMs)
+        {
+            var r = await cdp.EvalAsync($@"(async () => {{
+                const app = window.__stage3App || window.__stage2App;
+                const doc = app.getDoc();
+                // Fresh clean layer pixels so each scenario starts identically
+                for (const l of doc.layers) {{ if (l.pixels) l.pixels.fill(0); }}
+                if ('{brushId}' === 'eraser' || '{brushId}' === 'smudge' || '{brushId}' === 'blender') {{
+                    const al = doc.getActiveLayer();
+                    if (al && al.pixels) {{
+                        for (let y = 300; y < 2700; y++) {{
+                            let o = (y * doc.width + 300) * 4;
+                            for (let x = 300; x < 3700; x++, o += 4) {{
+                                al.pixels[o] = (x & 255); al.pixels[o + 1] = (y & 255); al.pixels[o + 2] = 160; al.pixels[o + 3] = 255;
+                            }}
+                        }}
+                    }}
+                }}
+                doc.markDirty({{ x: 0, y: 0, w: doc.width, h: doc.height }});
+                app.flushDirtyDocument();
+                app.setBrush('{brushId}');
+                app.setEraseMode(false);
+                const cfg = app.activeBrushConfig();
+                const saveSize = cfg.size, saveTaper = cfg.taper, saveSmooth = cfg.positionSmoothing;
+                cfg.size = {size};
+                cfg.taper = {taperPx};
+                cfg.positionSmoothing = {posSmooth.ToString(CultureInfo.InvariantCulture)};
+                app.syncBrushControls();
+                app.view.fitDocument(doc.width, doc.height, app.viewCanvas.width, app.viewCanvas.height);
+                app.renderViewFull();
+
+                const rect = app.viewCanvas.getBoundingClientRect();
+                const cx0 = rect.left + rect.width * 0.5, cy0 = rect.top + rect.height * 0.5;
+                const rxCss = rect.width * 0.34, ryCss = rect.height * 0.34;
+                const secCount = Math.max(1, Math.round({durationMs} / 1000));
+                const buckets = Array.from({{ length: secCount }}, () => ({{ sum: 0, n: 0 }}));
+                const allWork = [];
+                let drawsInFrame = 0, maxDrawsPerFrame = 0;
+
+                // Warmup 1 short stroke
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: 850, pointerType: 'pen', isPrimary: true, clientX: cx0, clientY: cy0, buttons: 1, pressure: 0.8, tiltX: {tiltDeg}, tiltY: 0 }}));
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, pointerId: 850, pointerType: 'pen', isPrimary: true, clientX: cx0, clientY: cy0, buttons: 0, pressure: 0 }}));
+                await new Promise(r => requestAnimationFrame(r));
+
+                const startAll = performance.now();
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, pointerId: 851, pointerType: 'pen', isPrimary: true, clientX: {(stillMode ? "cx0" : "cx0 + rxCss")}, clientY: cy0, buttons: 1, pressure: 0.9, tiltX: {tiltDeg}, tiltY: 0 }}));
+
+                let frame = 0;
+                let stillClockWork = 0;
+                const origAdv = app.engine && app.engine.advanceAirbrushClock ? app.engine.advanceAirbrushClock.bind(app.engine) : null;
+                if ({(stillMode ? "true" : "false")} && origAdv) {{
+                    app.engine.advanceAirbrushClock = function(nowMs, ov) {{
+                        const t0 = performance.now();
+                        const res = origAdv(nowMs, ov);
+                        stillClockWork += performance.now() - t0;
+                        return res;
+                    }};
+                }}
+                while (performance.now() - startAll < {durationMs}) {{
+                    await new Promise(r => requestAnimationFrame(r));
+                    const elapsed = performance.now() - startAll;
+                    const b = Math.min(secCount - 1, Math.floor(elapsed / 1000));
+                    const f0 = performance.now();
+                    if ({(stillMode ? "true" : "false")}) {{
+                        app.flushDirtyDocument();
+                        const dt = (performance.now() - f0) + stillClockWork;
+                        stillClockWork = 0;
+                        buckets[b].sum += dt; buckets[b].n++;
+                        allWork.push(dt);
+                        frame++;
+                        continue;
+                    }} else {{
+                        for (let k = 0; k < 3; k++) {{
+                            const ang = (frame * 2 + k * 0.67) * 0.08;
+                            const x = cx0 + Math.cos(ang) * rxCss;
+                            const y = cy0 + Math.sin(ang * 2) * ryCss;
+                            app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: 851, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, buttons: 1, pressure: 0.95, tiltX: {tiltDeg}, tiltY: 0 }}));
+                        }}
+                    }}
+                    app.flushDirtyDocument();
+                    const dt = performance.now() - f0;
+                    buckets[b].sum += dt; buckets[b].n++;
+                    allWork.push(dt);
+                    frame++;
+                }}
+                if (origAdv) app.engine.advanceAirbrushClock = origAdv;
+                const u0 = performance.now();
+                app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, pointerId: 851, pointerType: 'pen', isPrimary: true, clientX: cx0, clientY: cy0, buttons: 0, pressure: 0 }}));
+                const penUpMs = performance.now() - u0;
+
+                cfg.size = saveSize; cfg.taper = saveTaper; cfg.positionSmoothing = saveSmooth;
+                app.syncBrushControls();
+
+                const sorted = allWork.slice().sort((a, b) => a - b);
+                const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0;
+                const secAvgs = buckets.map(x => x.n ? x.sum / x.n : 0);
+                return {{ frames: frame, secAvgs, p95, penUpMs }};
+            }})()");
+
+            var secAvgs = r.GetProperty("secAvgs").EnumerateArray().Select(e => e.GetDouble()).ToArray();
+            double p95 = r.GetProperty("p95").GetDouble();
+            double penUpMs = r.GetProperty("penUpMs").GetDouble();
+            bool pass = secAvgs.All(s => s < 16.7);
+            if (!pass) allPass = false;
+            string secStr = string.Join(", ", secAvgs.Select((v, idx) => $"s{idx + 1}={v:F2}ms"));
+            Console.WriteLine($"  [{(pass ? "PASS" : "FAIL")}] {label,-34} | {secStr} | p95={p95:F2}ms | penUp={penUpMs:F1}ms");
+        }
+
+        string[] brushes = customBrushes ?? ["round", "airbrush", "eraser", "pencil"];
+        foreach (var b in brushes)
+        {
+            if (b == "pencil")
+            {
+                await RunFigure8("pencil 200px upright (0 deg)", "pencil", 200, 0, 0, 0, false, 4000);
+                await RunFigure8("pencil 200px leaning (65 deg)", "pencil", 200, 65, 0, 0, false, 4000);
+            }
+            else if (b == "airbrush")
+            {
+                await RunFigure8("airbrush 200px figure-8", "airbrush", 200, 0, 0, 0, false, 4000);
+                await RunFigure8("airbrush 200px held still (3s)", "airbrush", 200, 0, 0, 0, true, 3000);
+            }
+            else
+            {
+                await RunFigure8($"{b} 200px figure-8", b, 200, 45, 0, 0, false, 4000);
+            }
+        }
+        await RunFigure8("round 200px taper=120 smooth=0.85", "round", 200, 0, 120, 0.85, false, 4000);
+
+        return allPass ? 0 : 1;
+    }
 }

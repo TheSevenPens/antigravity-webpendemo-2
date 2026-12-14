@@ -31,6 +31,7 @@ internal static class Program
                 "cdp-stage2" => await Stage2Tests.RunCdpStage2Async(repoRoot, args.Skip(1).ToArray()),
                 "long-undo-stage2" => await Stage2Tests.RunLongUndoStage2Async(repoRoot, args.Skip(1).ToArray()),
                 "perf-stage2" => await Stage2Tests.RunPerfStage2Async(repoRoot, args.Skip(1).ToArray()),
+                "pf8" => await Stage2Tests.RunPf8Async(repoRoot, args.Skip(1).ToArray()),
                 "check-links" => await RunCheckLinksAsync(repoRoot),
                 _ => UnknownCommand(cmd)
             };
@@ -63,6 +64,7 @@ internal static class Program
         Console.WriteLine("  cdp-stage2 [--scales 1,1.25,1.5,2,2.25,3]");
         Console.WriteLine("  long-undo-stage2");
         Console.WriteLine("  perf-stage2 [--visible] [--scale 2.25]");
+        Console.WriteLine("  pf8 <relHtmlPath> [--visible] [--scale 2.25] [--brushes round,airbrush,eraser,pencil]");
         Console.WriteLine("  check-links");
     }
 

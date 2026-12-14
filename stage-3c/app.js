@@ -181,7 +181,9 @@
   const adjInspector = document.getElementById('adj-inspector');
 
   // Stage 3C Tool / Options / Selection / Fill / Transform DOM
+  const toolGroupBtns = document.querySelectorAll('[data-tool-group]');
   const toolButtons = document.querySelectorAll('[data-tool]');
+  const toolOptionsTitle = document.getElementById('tool-options-title');
   const transformBtn = document.getElementById('transform-btn');
   const selectMenuBtn = document.getElementById('select-menu-btn');
   const selectMenu = document.getElementById('select-menu');
@@ -197,11 +199,11 @@
   const editCopyBtn = document.getElementById('edit-copy-btn');
   const editPasteBtn = document.getElementById('edit-paste-btn');
 
-  const toolOptionsBar = document.getElementById('tool-options-bar');
   const optBrush = document.getElementById('opt-brush');
   const optSelect = document.getElementById('opt-select');
   const optWandExtra = document.getElementById('opt-wand-extra');
   const optFill = document.getElementById('opt-fill');
+  const optEyedropper = document.getElementById('opt-eyedropper');
   const optTransform = document.getElementById('opt-transform');
   const selModeBtns = document.querySelectorAll('[data-sel-mode]');
   const selAaCb = document.getElementById('sel-aa-cb');
@@ -246,7 +248,8 @@
   let clipboard = null;
 
   // Stage 3C Tool State
-  let activeTool = 'brush'; // 'brush' | 'rect' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'fill' | 'transform'
+  let activeTool = 'brush'; // 'brush' | 'rect' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'fill' | 'eyedropper' | 'transform'
+  let lastSelectSubTool = 'rect';
   let selMode = 'replace';  // 'replace' | 'add' | 'subtract' | 'intersect'
   let selDraft = null;      // { kind, startDoc, curDoc, points, shift, alt }
   let polyPoints = [];
@@ -1452,20 +1455,47 @@
   // ==================== STAGE 3C TOOL & OPTIONS UI ====================
   function isSelectionTool(t) { return t === 'rect' || t === 'ellipse' || t === 'lasso' || t === 'polygon' || t === 'wand'; }
 
+  const TOOL_OPTION_TITLES = {
+    brush: 'Brush Options',
+    select: 'Select Options',
+    fill: 'Fill Options',
+    eyedropper: 'Eyedropper Options',
+    transform: 'Transform Options'
+  };
+
+  function getActiveToolGroup() {
+    if (transform.active) return 'transform';
+    if (isSelectionTool(activeTool)) return 'select';
+    return activeTool;
+  }
+
   function syncToolOptionsUI() {
-    toolButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-tool') === activeTool));
-    transformBtn.classList.toggle('active', transform.active);
-    optBrush.classList.toggle('active', !transform.active && activeTool === 'brush');
-    optSelect.classList.toggle('active', !transform.active && isSelectionTool(activeTool));
-    optWandExtra.style.display = (!transform.active && activeTool === 'wand') ? 'inline-flex' : 'none';
-    optFill.classList.toggle('active', !transform.active && activeTool === 'fill');
-    optTransform.classList.toggle('active', transform.active);
+    const grp = getActiveToolGroup();
+    toolGroupBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tool-group') === grp));
+    toolButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-tool') === (isSelectionTool(activeTool) ? activeTool : lastSelectSubTool)));
+    if (toolOptionsTitle) toolOptionsTitle.textContent = TOOL_OPTION_TITLES[grp] || 'Tool Options';
+    optBrush.classList.toggle('active', grp === 'brush');
+    optSelect.classList.toggle('active', grp === 'select');
+    optWandExtra.style.display = (grp === 'select' && activeTool === 'wand') ? 'flex' : 'none';
+    optFill.classList.toggle('active', grp === 'fill');
+    if (optEyedropper) optEyedropper.classList.toggle('active', grp === 'eyedropper');
+    optTransform.classList.toggle('active', grp === 'transform');
     selModeBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-sel-mode') === selMode));
     if (transform.active) syncTransformBar();
   }
 
   function setTool(t) {
-    if (transform.active && t !== 'transform') {
+    if (t === 'transform') {
+      startTransform();
+      return;
+    }
+    if (t === 'select') {
+      t = lastSelectSubTool;
+    }
+    if (isSelectionTool(t)) {
+      lastSelectSubTool = t;
+    }
+    if (transform.active) {
       // Leaving transform tool applies current floating transform cleanly
       applyTransform();
     }
@@ -1478,6 +1508,15 @@
     updateViewControls();
   }
 
+  toolGroupBtns.forEach(b => b.addEventListener('click', () => {
+    const g = b.getAttribute('data-tool-group');
+    if (g === 'transform') {
+      if (transform.active) applyTransform();
+      else startTransform();
+    } else {
+      setTool(g);
+    }
+  }));
   toolButtons.forEach(b => b.addEventListener('click', () => setTool(b.getAttribute('data-tool'))));
   selModeBtns.forEach(b => b.addEventListener('click', () => { selMode = b.getAttribute('data-sel-mode'); syncToolOptionsUI(); }));
 
@@ -1573,7 +1612,6 @@
     updateViewControls();
   }
 
-  transformBtn.addEventListener('click', () => { if (transform.active) applyTransform(); else startTransform(); });
   trApplyBtn.addEventListener('click', applyTransform);
   trCancelBtn.addEventListener('click', cancelTransform);
   trResampleSel.addEventListener('change', () => { transform.setTransform({ resampling: trResampleSel.value }); flushDirtyDocument(); syncTransformBar(); });
@@ -1711,7 +1749,18 @@
     const parts = [pctText, angleInput.value];
     if (view.flipH) parts.push('flipped H');
     if (view.flipV) parts.push('flipped V');
-    parts.push(`${cfg.label} ${Math.round(cfg.size)}px · ${colourState.getFgHex()} (${cfg.isSmudge ? 'Smudge' : (isErasing ? 'Erasing' : 'Painting')} ${targetTxt})`);
+    if (transform.active) {
+      parts.push('Transform');
+    } else if (activeTool === 'brush') {
+      parts.push(`${cfg.label} ${Math.round(cfg.size)}px · ${colourState.getFgHex()} (${cfg.isSmudge ? 'Smudge' : (isErasing ? 'Erasing' : 'Painting')} ${targetTxt})`);
+    } else if (activeTool === 'eyedropper') {
+      parts.push(`Eyedropper (${eyedropperMode === 'layer' ? 'Current layer' : 'Composite'}) · ${colourState.getFgHex()}`);
+    } else if (activeTool === 'fill') {
+      parts.push(`Fill · ${colourState.getFgHex()}`);
+    } else {
+      const selNames = { rect: 'Rect', ellipse: 'Ellipse', lasso: 'Lasso', polygon: 'Polygon', wand: 'Magic Wand' };
+      parts.push(`Select: ${selNames[activeTool] || activeTool}`);
+    }
     if (stabiliserState.lengthPx > 0) parts.push(`Stab ${Math.round(stabiliserState.lengthPx)}px`);
     if (symmetryState.mode !== 'off') parts.push(symmetryState.mode === 'radial' ? `Sym ${symmetryState.radialCount}×` : `Sym ${symmetryState.mode}`);
     parts.push((active ? `"${active.name}"` : 'none') + (active && active.kind === 'layer' ? ` [${B.BLEND_MODE_LABELS[active.blendMode] || active.blendMode}]` : ''));
@@ -2092,9 +2141,10 @@
       return;
     }
 
-    // Eyedropper only when using brush/fill (Alt is Subtract for selection tools!)
-    if (ev.altKey && !isSelectionTool(activeTool)) {
-      ev.preventDefault(); activePointerId = ev.pointerId; activeMode = 'eyedropper';
+    // Dedicated Eyedropper tool (direct pen tap/drag, no keyboard needed) or Alt while on Brush/Fill
+    if (activeTool === 'eyedropper' || (ev.altKey && !isSelectionTool(activeTool))) {
+      if (ev.altKey) ev.preventDefault();
+      activePointerId = ev.pointerId; activeMode = 'eyedropper';
       pickColourAtClient(ev.clientX, ev.clientY); return;
     }
 
@@ -2331,7 +2381,7 @@
 
   brushButtons.forEach(btn => btn.addEventListener('click', () => { currentBrushId = btn.getAttribute('data-brush'); syncBrushControls(); }));
   paintModeRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eraseMode = r.value === 'erase'; updateViewControls(); } }));
-  eyedropperRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) eyedropperMode = r.value; }));
+  eyedropperRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eyedropperMode = r.value; updateViewControls(); } }));
 
   function isTextFocused() {
     const el = document.activeElement;
@@ -2402,7 +2452,9 @@
     if (ev.key === '[' || ev.code === 'BracketLeft') { ev.preventDefault(); stepBrushSize(-1); return; }
     if (ev.key === ']' || ev.code === 'BracketRight') { ev.preventDefault(); stepBrushSize(1); return; }
     if (ev.key === 'b' || ev.key === 'B') setTool('brush');
+    else if (ev.key === 's' || ev.key === 'S') setTool('select');
     else if (ev.key === 'g' || ev.key === 'G') setTool('fill');
+    else if (ev.key === 'i' || ev.key === 'I') setTool('eyedropper');
     else if (ev.key === '4') rotCcwBtn.click();
     else if (ev.key === '6') rotCwBtn.click();
     else if (ev.key === '5') { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); }

@@ -349,6 +349,67 @@
         check('UI-3C-2', 'Reselect (Ctrl+Shift+D), [ ] size hotkeys, Backspace/Delete clear, and Airbrush dab-based vs timed mode',
           ok, `resel(${origArea}->${afterDesel}->${afterResel}), size(20->${sizeInc}->${sizeDec}), clear(in=${clearedIn},out=${keptOut},all=${clearedAll}), air(dabSprays=${sprayedDabMode},timedSprays=${sprayedTimedMode})`);
       }
+      {
+        // UI-3C-3: Unified Tools selector + contextual Tool Options (Brush, Select remembering sub-tool, Fill, direct pen Eyedropper, sidebar Transform)
+        const d = new C.CompositingDocument(120, 120, { initialLayers: 1, paperVisible: true });
+        fillRect(d.rootChildren[0], 0, 0, 120, 120, 30, 180, 90, 255);
+        app.replaceDocument(d, new C.CompositingHistory(d));
+        app.view.fitDocument(d.width, d.height, app.viewCanvas.width, app.viewCanvas.height);
+        app.renderViewFull();
+
+        const titleEl = document.getElementById('tool-options-title');
+        const gBrush = document.querySelector('[data-tool-group="brush"]');
+        const gSel = document.querySelector('[data-tool-group="select"]');
+        const gFill = document.querySelector('[data-tool-group="fill"]');
+        const gPick = document.querySelector('[data-tool-group="eyedropper"]');
+        const gTr = document.querySelector('[data-tool-group="transform"]');
+
+        // Switch to Select -> pick Lasso -> switch to Brush -> switch back to Select (must remember Lasso!)
+        gSel.click();
+        const selTitle = titleEl.textContent;
+        const selPaneOpen = document.getElementById('opt-select').classList.contains('active');
+        document.querySelector('[data-tool="lasso"]').click();
+        gBrush.click();
+        const brushPaneOpen = document.getElementById('opt-brush').classList.contains('active');
+        gSel.click();
+        const rememberedLasso = app.getTool() === 'lasso';
+
+        // Switch to Fill -> check Fill Options pane
+        gFill.click();
+        const fillPaneOpen = document.getElementById('opt-fill').classList.contains('active') && titleEl.textContent === 'Fill Options';
+
+        // Switch to Eyedropper -> direct pen pointerdown on canvas (NO altKey!) samples layer colour
+        app.setBrushColor({ r: 0, g: 0, b: 0 });
+        gPick.click();
+        const pickPaneOpen = document.getElementById('opt-eyedropper').classList.contains('active') && titleEl.textContent === 'Eyedropper Options';
+        const vCenter = app.view.docToView(60, 60);
+        const cRect = app.viewCanvas.getBoundingClientRect();
+        const cX = cRect.left + (vCenter.x / app.viewCanvas.width) * cRect.width;
+        const cY = cRect.top + (vCenter.y / app.viewCanvas.height) * cRect.height;
+        app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', {
+          pointerId: 77, pointerType: 'pen', isPrimary: true, button: 0, buttons: 1, pressure: 0.5,
+          clientX: cX, clientY: cY, bubbles: true
+        }));
+        app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', {
+          pointerId: 77, pointerType: 'pen', isPrimary: true, button: 0, buttons: 0, pressure: 0,
+          clientX: cX, clientY: cY, bubbles: true
+        }));
+        const picked = app.colourState.getFgRgb();
+        const pickedGreen = Math.abs(picked.r - 30) <= 2 && Math.abs(picked.g - 180) <= 2 && Math.abs(picked.b - 90) <= 2;
+
+        // Click Transform button in Tools selector -> opens Transform Options inside sidebar
+        gTr.click();
+        const trPaneOpen = document.getElementById('opt-transform').classList.contains('active')
+          && titleEl.textContent === 'Transform Options'
+          && Boolean(document.getElementById('sidebar').contains(document.getElementById('opt-transform')));
+        app.cancelTransform();
+        gBrush.click();
+
+        const ok = selTitle === 'Select Options' && selPaneOpen && brushPaneOpen && rememberedLasso
+          && fillPaneOpen && pickPaneOpen && pickedGreen && trPaneOpen;
+        check('UI-3C-3', 'Tools selector & contextual Tool Options (Select memory, Fill, direct pen Eyedropper, sidebar Transform)',
+          ok, `sel=${selPaneOpen}(lassoMem=${rememberedLasso}), fill=${fillPaneOpen}, pick=${pickPaneOpen}(rgb=${picked.r},${picked.g},${picked.b}), trInSidebar=${trPaneOpen}`);
+      }
     } catch (err) {
       check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));
     }

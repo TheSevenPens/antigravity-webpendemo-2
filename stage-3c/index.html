@@ -24,10 +24,9 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: var(--text); background: var(--bg); font-size: 13px;
     }
-    .app-shell { display: grid; grid-template-rows: auto auto 1fr 26px; width: 100%; height: 100%; }
-    .app-shell.canvas-only { grid-template-rows: 0px 0px 1fr 0px; }
+    .app-shell { display: grid; grid-template-rows: auto 1fr 26px; width: 100%; height: 100%; }
+    .app-shell.canvas-only { grid-template-rows: 0px 1fr 0px; }
     .app-shell.canvas-only .top-bar,
-    .app-shell.canvas-only .tool-options-bar,
     .app-shell.canvas-only .sidebar,
     .app-shell.canvas-only .status-bar,
     .app-shell.canvas-only #brush-settings-backdrop { display: none !important; }
@@ -37,27 +36,44 @@
       background: var(--panel); border-bottom: 1px solid var(--border);
       white-space: nowrap; position: relative; z-index: 25;
     }
-    .tool-options-bar {
-      display: flex; align-items: center; gap: 6px; padding: 4px 10px; height: 36px; flex-wrap: nowrap; overflow-x: auto;
-      background: #232a35; border-bottom: 1px solid var(--border); font-size: 12px; z-index: 22;
+    /* Sidebar Tools selector + contextual Tool Options */
+    .tools-selector { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+    .tool-sel-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      padding: 5px 2px; border-radius: 5px; font: inherit; font-size: 10px; line-height: 1.15;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer;
     }
-    .tool-options-bar button, .tool-options-bar select, .tool-options-bar input[type="number"] {
+    .tool-sel-btn .t-ico { font-size: 14px; line-height: 1; }
+    .tool-sel-btn:hover { background: #3a4352; }
+    .tool-sel-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .opt-pane { display: none; flex-direction: column; gap: 6px; }
+    .opt-pane.active { display: flex; }
+    .subtool-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+    .subtool-btn, .sel-mode-btn {
+      font: inherit; font-size: 11px; padding: 4px 2px; border-radius: 4px; text-align: center;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer;
+    }
+    .subtool-btn:hover, .sel-mode-btn:hover { background: #3a4352; }
+    .subtool-btn.active, .sel-mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .sel-mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+    .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+    .opt-row label { display: inline-flex; align-items: center; gap: 5px; }
+    .opt-row select, .opt-row input[type="number"], .tr-grid input[type="number"] {
       font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2);
-      border: 1px solid var(--border); border-radius: 4px; padding: 2px 7px; height: 26px;
+      border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px; height: 25px;
     }
-    .tool-options-bar button { cursor: pointer; }
-    .tool-options-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .tool-options-bar button.apply-btn { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 600; }
-    .tool-options-bar button.cancel-btn { background: #475569; border-color: #64748b; color: #fff; }
-    .tool-options-bar input[type="number"] { width: 54px; text-align: right; }
-    .tool-options-bar label { display: inline-flex; align-items: center; gap: 4px; }
-    .opt-group { display: none; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .opt-group.active { display: flex; }
+    .opt-row input[type="number"], .tr-grid input[type="number"] { width: 58px; text-align: right; }
+    .tr-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; font-size: 12px; }
+    .tr-grid label { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .tr-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+    .tr-actions button { height: 28px; font-weight: 600; border-radius: 4px; cursor: pointer; border: 1px solid var(--border); font: inherit; font-size: 12px; }
+    .tr-actions .apply-btn { background: #16a34a; border-color: #16a34a; color: #fff; }
+    .tr-actions .cancel-btn { background: #475569; border-color: #64748b; color: #fff; }
     #tr-clip-warn {
-      display: none; padding: 3px 9px; border-radius: 4px; font-size: 12px; font-weight: 600;
+      display: none; padding: 5px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 600; line-height: 1.35;
       background: rgba(245, 158, 11, 0.22); border: 1px solid var(--warn); color: #fde68a;
     }
-    #tr-clip-warn.visible { display: inline-block; }
+    #tr-clip-warn.visible { display: block; }
     .tb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 3px; }
     .top-bar button, .top-bar select, .top-bar input {
       font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2);
@@ -356,14 +372,6 @@
       <button id="flip-h-btn" type="button" title="Mirror left to right (M)">⇋</button>
       <button id="flip-v-btn" type="button" title="Mirror top to bottom">⇅</button>
       <span class="tb-sep"></span>
-      <button type="button" class="active" data-tool="brush" title="Paint with active brush (B)">✎ Brush</button>
-      <button type="button" data-tool="rect" title="Rectangle selection">▭</button>
-      <button type="button" data-tool="ellipse" title="Ellipse selection">◯</button>
-      <button type="button" data-tool="lasso" title="Freehand lasso selection (non-zero)">⌇ Lasso</button>
-      <button type="button" data-tool="polygon" title="Polygon selection (tap corners, tap first or double-tap to close)">⬠ Poly</button>
-      <button type="button" data-tool="wand" title="Magic Wand selection">✦ Wand</button>
-      <button type="button" data-tool="fill" title="Fill Bucket (G)">🪣 Fill</button>
-      <button id="transform-btn" type="button" title="Transform selection or layer (Ctrl+T)">⤢ Transform</button>
       <div class="dropdown-wrap">
         <button id="select-menu-btn" type="button" title="Selection &amp; clipboard actions">Select ▾</button>
         <div id="select-menu" class="dropdown-menu" style="min-width:190px;">
@@ -385,57 +393,6 @@
       <button id="about-btn" type="button" title="Stage 3C notes and known limitations">Notes / Limits</button>
     </header>
 
-    <div id="tool-options-bar" class="tool-options-bar" aria-label="Active tool options">
-      <!-- Brush tool bar (keeps canvas height rock-steady across all tools!) -->
-      <div id="opt-brush" class="opt-group active">
-        <span style="color:var(--muted);">Brush active · [ ] Size · Backspace/Del Clear · B Brush · G Fill · Ctrl+T Transform · Ctrl+D Deselect · Ctrl+Shift+D Reselect</span>
-      </div>
-
-      <!-- Selection tool options (pen-usable mode buttons!) -->
-      <div id="opt-select" class="opt-group">
-        <span style="color:var(--muted);">Mode:</span>
-        <button type="button" class="active" data-sel-mode="replace">New</button>
-        <button type="button" data-sel-mode="add">Add</button>
-        <button type="button" data-sel-mode="subtract">Subtract</button>
-        <button type="button" data-sel-mode="intersect">Intersect</button>
-        <span class="tb-sep"></span>
-        <label><input id="sel-aa-cb" type="checkbox" checked> Anti-alias</label>
-        <label>Feather <input id="sel-feather-num" type="number" min="0" max="40" step="1" value="0"> px</label>
-        <span id="opt-wand-extra" style="display:none;align-items:center;gap:6px;">
-          <span class="tb-sep"></span>
-          <label>Tolerance <input id="wand-tol-num" type="number" min="0" max="255" step="1" value="32"></label>
-          <label><input id="wand-contig-cb" type="checkbox" checked> Contiguous</label>
-          <label>Sample <select id="wand-sample-sel"><option value="layer">Current layer</option><option value="all">All layers</option></select></label>
-        </span>
-      </div>
-
-      <!-- Fill bucket options (close gaps ON by default!) -->
-      <div id="opt-fill" class="opt-group">
-        <label>Sample <select id="fill-sample-sel"><option value="all" selected>All visible layers</option><option value="layer">Current layer</option></select></label>
-        <label>Tolerance <input id="fill-tol-num" type="number" min="0" max="255" step="1" value="16"></label>
-        <label><input id="fill-gap-cb" type="checkbox" checked> Close gaps <input id="fill-gap-num" type="number" min="1" max="16" step="1" value="4"> px</label>
-        <label>Expand <input id="fill-expand-num" type="number" min="0" max="4" step="1" value="1"> px</label>
-        <label><input id="fill-aa-cb" type="checkbox" checked> Anti-alias</label>
-      </div>
-
-      <!-- Transform box bar -->
-      <div id="opt-transform" class="opt-group">
-        <label>Resample <select id="tr-resample-sel"><option value="auto" selected>Auto (Nearest/Bilinear)</option><option value="nearest">Nearest</option><option value="bilinear">Bilinear</option><option value="bicubic">Bicubic</option></select></label>
-        <label>X <input id="tr-x-num" type="number" step="1" value="0"></label>
-        <label>Y <input id="tr-y-num" type="number" step="1" value="0"></label>
-        <label>W% <input id="tr-sx-num" type="number" min="1" max="1000" step="1" value="100"></label>
-        <label>H% <input id="tr-sy-num" type="number" min="1" max="1000" step="1" value="100"></label>
-        <label>Angle° <input id="tr-ang-num" type="number" min="-360" max="360" step="1" value="0"></label>
-        <label><input id="tr-prop-cb" type="checkbox" checked> Keep ratio</label>
-        <label><input id="tr-snap-cb" type="checkbox"> Snap 15°</label>
-        <button id="tr-fliph-btn" type="button" title="Flip selection horizontally">⇋</button>
-        <button id="tr-flipv-btn" type="button" title="Flip selection vertically">⇅</button>
-        <span id="tr-clip-warn" role="alert"></span>
-        <button id="tr-apply-btn" type="button" class="apply-btn">Apply (Enter)</button>
-        <button id="tr-cancel-btn" type="button" class="cancel-btn">Cancel (Esc)</button>
-      </div>
-    </div>
-
     <div class="workspace">
       <main id="canvas-host" class="canvas-host" data-testid="pen-area" aria-label="Drawing canvas">
         <canvas id="view-canvas" data-testid="view-canvas"></canvas>
@@ -445,36 +402,146 @@
       </main>
 
       <aside id="sidebar" class="sidebar">
+        <!-- Unified Tools Selector -->
         <section class="panel-section">
-          <div class="panel-header"><h2 class="panel-title">Brush</h2></div>
-          <div class="brush-tabs">
-            <button type="button" class="active" data-brush="round">Round</button>
-            <button type="button" data-brush="airbrush">Air</button>
-            <button type="button" data-brush="pencil">Pencil</button>
-            <button type="button" data-brush="eraser">Eraser</button>
-            <button type="button" data-brush="smudge">Smudge</button>
-            <button type="button" data-brush="blender">Blender</button>
+          <div class="panel-header"><h2 class="panel-title">Tools</h2></div>
+          <div class="tools-selector" role="toolbar" aria-label="Tools selector">
+            <button type="button" class="tool-sel-btn active" data-tool-group="brush" title="Brush tool (B)"><span class="t-ico">✎</span><span>Brush</span></button>
+            <button type="button" class="tool-sel-btn" data-tool-group="select" title="Selection tools (S)"><span class="t-ico">⬚</span><span>Select</span></button>
+            <button type="button" class="tool-sel-btn" data-tool-group="fill" title="Fill Bucket (G)"><span class="t-ico">🪣</span><span>Fill</span></button>
+            <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" title="Eyedropper (I / Alt)"><span class="t-ico">💧</span><span>Pick</span></button>
+            <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" title="Transform selection or layer (Ctrl+T)"><span class="t-ico">⤢</span><span>Move</span></button>
           </div>
-          <div id="paint-mode-row" class="mode-row">
-            <label><input type="radio" name="paint-mode" value="paint" checked> Painting</label>
-            <label><input type="radio" name="paint-mode" value="erase"> Erasing</label>
+        </section>
+
+        <!-- Contextual Tool Options (changes to match selected tool!) -->
+        <section class="panel-section" id="tool-options-section">
+          <div class="panel-header"><h2 id="tool-options-title" class="panel-title">Brush Options</h2></div>
+
+          <!-- Brush options -->
+          <div id="opt-brush" class="opt-pane active">
+            <div class="brush-tabs" style="margin-bottom:2px;">
+              <button type="button" class="active" data-brush="round">Round</button>
+              <button type="button" data-brush="airbrush">Air</button>
+              <button type="button" data-brush="pencil">Pencil</button>
+              <button type="button" data-brush="eraser">Eraser</button>
+              <button type="button" data-brush="smudge">Smudge</button>
+              <button type="button" data-brush="blender">Blender</button>
+            </div>
+            <div id="paint-mode-row" class="mode-row" style="margin-bottom:0;">
+              <label><input type="radio" name="paint-mode" value="paint" checked> Painting</label>
+              <label><input type="radio" name="paint-mode" value="erase"> Erasing</label>
+            </div>
+            <div class="slider-row" style="margin-top:0;">
+              <label for="brush-size-slider">Size</label>
+              <input id="brush-size-slider" type="range" min="1" max="200" step="1" value="16">
+              <input id="brush-size-num" type="number" min="1" max="200" step="1" value="16" aria-label="Brush size">
+            </div>
+            <div class="slider-row" style="margin-top:0;">
+              <label for="brush-op-slider">Opacity</label>
+              <input id="brush-op-slider" type="range" min="1" max="100" step="1" value="100">
+              <input id="brush-op-num" type="number" min="1" max="100" step="1" value="100" aria-label="Brush opacity percent">
+            </div>
+            <div id="airbrush-mode-row" class="mode-row" style="display:none;margin-bottom:0;">
+              <label title="When checked, airbrush sprays continuously while held still. Uncheck for normal dab-based digital airbrush (movement only).">
+                <input id="airbrush-timed-cb" type="checkbox" checked> Spray over time (hold still)
+              </label>
+            </div>
+            <button id="brush-settings-btn" type="button" class="panel-btn full" style="margin-top:2px;">Brush settings…</button>
           </div>
-          <div class="slider-row">
-            <label for="brush-size-slider">Size</label>
-            <input id="brush-size-slider" type="range" min="1" max="200" step="1" value="16">
-            <input id="brush-size-num" type="number" min="1" max="200" step="1" value="16" aria-label="Brush size">
+
+          <!-- Select options -->
+          <div id="opt-select" class="opt-pane">
+            <div class="subtool-grid" aria-label="Selection shape">
+              <button type="button" class="subtool-btn active" data-tool="rect" title="Rectangle selection">▭ Rect</button>
+              <button type="button" class="subtool-btn" data-tool="ellipse" title="Ellipse selection">◯ Ellip</button>
+              <button type="button" class="subtool-btn" data-tool="lasso" title="Freehand lasso (non-zero)">⌇ Lasso</button>
+              <button type="button" class="subtool-btn" data-tool="polygon" title="Polygon selection">⬠ Poly</button>
+              <button type="button" class="subtool-btn" data-tool="wand" title="Magic Wand">✦ Wand</button>
+            </div>
+            <div class="sel-mode-grid" aria-label="Selection combine mode">
+              <button type="button" class="sel-mode-btn active" data-sel-mode="replace">New</button>
+              <button type="button" class="sel-mode-btn" data-sel-mode="add">Add</button>
+              <button type="button" class="sel-mode-btn" data-sel-mode="subtract">Sub</button>
+              <button type="button" class="sel-mode-btn" data-sel-mode="intersect">Int</button>
+            </div>
+            <div class="opt-row">
+              <label><input id="sel-aa-cb" type="checkbox" checked> Anti-alias</label>
+              <label>Feather <input id="sel-feather-num" type="number" min="0" max="40" step="1" value="0"> px</label>
+            </div>
+            <div id="opt-wand-extra" style="display:none;flex-direction:column;gap:5px;padding-top:4px;border-top:1px solid var(--border);">
+              <div class="opt-row">
+                <label>Tolerance <input id="wand-tol-num" type="number" min="0" max="255" step="1" value="32"></label>
+                <label><input id="wand-contig-cb" type="checkbox" checked> Contiguous</label>
+              </div>
+              <div class="opt-row">
+                <label for="wand-sample-sel">Sample</label>
+                <select id="wand-sample-sel"><option value="layer">Current layer</option><option value="all">All visible layers</option></select>
+              </div>
+            </div>
           </div>
-          <div class="slider-row">
-            <label for="brush-op-slider">Opacity</label>
-            <input id="brush-op-slider" type="range" min="1" max="100" step="1" value="100">
-            <input id="brush-op-num" type="number" min="1" max="100" step="1" value="100" aria-label="Brush opacity percent">
+
+          <!-- Fill options -->
+          <div id="opt-fill" class="opt-pane">
+            <div class="opt-row">
+              <label for="fill-sample-sel">Sample</label>
+              <select id="fill-sample-sel"><option value="all" selected>All visible layers</option><option value="layer">Current layer</option></select>
+            </div>
+            <div class="opt-row">
+              <label>Tolerance <input id="fill-tol-num" type="number" min="0" max="255" step="1" value="16"></label>
+              <label>Expand <input id="fill-expand-num" type="number" min="0" max="4" step="1" value="1"> px</label>
+            </div>
+            <div class="opt-row">
+              <label><input id="fill-gap-cb" type="checkbox" checked> Close gaps</label>
+              <label><input id="fill-gap-num" type="number" min="1" max="16" step="1" value="4"> px</label>
+            </div>
+            <div class="opt-row">
+              <label><input id="fill-aa-cb" type="checkbox" checked> Anti-alias</label>
+            </div>
           </div>
-          <div id="airbrush-mode-row" class="mode-row" style="display:none;margin-top:5px;">
-            <label title="When checked, airbrush sprays continuously while held still. Uncheck for normal dab-based digital airbrush (movement only).">
-              <input id="airbrush-timed-cb" type="checkbox" checked> Spray over time (hold still)
-            </label>
+
+          <!-- Eyedropper options -->
+          <div id="opt-eyedropper" class="opt-pane">
+            <div class="mode-row" style="margin-bottom:0;">
+              <span>Sample:</span>
+              <label><input type="radio" name="eyedropper-mode" value="composite" checked> Composite</label>
+              <label><input type="radio" name="eyedropper-mode" value="layer"> Current layer</label>
+            </div>
+            <div class="bs-note">Tap or drag on the canvas with your pen to pick a colour. Holding <strong>Alt</strong> also picks temporarily while painting.</div>
           </div>
-          <button id="brush-settings-btn" type="button" class="panel-btn full">Brush settings…</button>
+
+          <!-- Transform options -->
+          <div id="opt-transform" class="opt-pane">
+            <div class="opt-row">
+              <label for="tr-resample-sel">Resample</label>
+              <select id="tr-resample-sel">
+                <option value="auto" selected>Auto (Nearest/Bilinear)</option>
+                <option value="nearest">Nearest</option>
+                <option value="bilinear">Bilinear</option>
+                <option value="bicubic">Bicubic</option>
+              </select>
+            </div>
+            <div class="tr-grid">
+              <label>X <input id="tr-x-num" type="number" step="1" value="0"></label>
+              <label>Y <input id="tr-y-num" type="number" step="1" value="0"></label>
+              <label>W% <input id="tr-sx-num" type="number" min="1" max="1000" step="1" value="100"></label>
+              <label>H% <input id="tr-sy-num" type="number" min="1" max="1000" step="1" value="100"></label>
+              <label>Angle° <input id="tr-ang-num" type="number" min="-360" max="360" step="1" value="0"></label>
+              <div style="display:flex;gap:4px;justify-content:flex-end;">
+                <button id="tr-fliph-btn" type="button" class="panel-btn" title="Flip selection horizontally">⇋ H</button>
+                <button id="tr-flipv-btn" type="button" class="panel-btn" title="Flip selection vertically">⇅ V</button>
+              </div>
+            </div>
+            <div class="opt-row">
+              <label><input id="tr-prop-cb" type="checkbox" checked> Keep ratio</label>
+              <label><input id="tr-snap-cb" type="checkbox"> Snap 15°</label>
+            </div>
+            <div id="tr-clip-warn" role="alert"></div>
+            <div class="tr-actions">
+              <button id="tr-apply-btn" type="button" class="apply-btn">Apply (Enter)</button>
+              <button id="tr-cancel-btn" type="button" class="cancel-btn">Cancel (Esc)</button>
+            </div>
+          </div>
         </section>
 
         <section class="panel-section">
@@ -500,11 +567,6 @@
             <label>B <input id="rgb-b-input" type="number" min="0" max="255" step="1" value="36"></label>
           </div>
           <div id="recent-colours" class="recent-row" aria-label="Recent colours"></div>
-          <div class="mode-row" style="margin-bottom:0;font-size:11px;color:var(--muted);">
-            <span>Eyedropper (Alt):</span>
-            <label><input type="radio" name="eyedropper-mode" value="composite" checked> Composite</label>
-            <label><input type="radio" name="eyedropper-mode" value="layer"> Current layer</label>
-          </div>
         </section>
 
         <section class="panel-section">
@@ -716,7 +778,7 @@
       </div>
       <ul>
         <li><strong>Selections as a mask:</strong> Rectangle, Ellipse, non-zero Lasso, Polygon, and Magic Wand write into a shared document mask multiplied by every brush, Smudge/Blender, Eraser, Clear, and Fill Bucket.</li>
-        <li><strong>Transforms &amp; Canvas Edge (known limitation):</strong> While transforming, the selection floats and every preview resamples from the original copy (no quality loss until Apply). <strong>Pixels outside the canvas are cut off when Apply is clicked</strong>; the transform bar warns with the exact percentage beforehand, and Undo restores the pre-transform layer.</li>
+        <li><strong>Transforms &amp; Canvas Edge (known limitation):</strong> While transforming, the selection floats and every preview resamples from the original copy (no quality loss until Apply). <strong>Pixels outside the canvas are cut off when Apply is clicked</strong>; Transform Options warns with the exact percentage beforehand, and Undo restores the pre-transform layer.</li>
         <li><strong>Fill Bucket:</strong> Iterative non-recursive scanline flood fill with gap closing ON by default (4 px) and 1 px expand under anti-aliased lines.</li>
         <li><strong>Known limitations:</strong> One layer transformed at a time; off-canvas pixels clipped on Apply (infinite layers planned later); PNG export only; brush settings not saved between visits; touch ignored.</li>
       </ul>

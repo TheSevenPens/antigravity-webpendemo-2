@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Stage 3C Checks &amp; M0–M48 Report</title>
+  <style>
+    body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#1c2430;line-height:1.5}
+    table{width:100%;border-collapse:collapse;margin:12px 0 24px;font-size:13.5px}
+    th,td{border:1px solid #d8dee6;padding:6px 10px;text-align:left}
+    th{background:#f1f5f9}
+    .pass{color:#146c36;font-weight:700}.pend{color:#8a5600;font-weight:700}
+    code{background:#eff3f8;padding:1px 5px;border-radius:4px}
+  </style>
+</head>
+<body>
+  <h1>Stage 3C: Selections, Transforms &amp; Fill — Checks &amp; Full M0–M48 Report</h1>
+  <p><a href="../index.html">← Launcher</a> · <a href="index.html">Open Stage 3C App</a> · <a href="index.html?selftest">Run Self-Test</a> · <a href="perf-log.md">Performance Log</a></p>
+
+  <h2>1. Stage 3C Automated Checks (6 Display Scales: 1, 1.25, 1.5, 2, 2.25, 3)</h2>
+  <table>
+    <tr><th>Check</th><th>Scope</th><th>Status</th><th>Evidence</th></tr>
+    <tr><td><code>SE1–SE5</code></td><td>Rect exact 0.5 edge &amp; Ellipse AA, non-zero vs even-odd lasso (star + double circle), combine/invert/feather, Brush/Smudge/Clear selection gating, Magic Wand contiguous/global/tolerance</td><td class="pass">PASS (6 scales)</td><td><code>rect=400.1 (edge=128)</code>, <code>star(255/0)</code>, <code>feather=1600/1600</code>, <code>paint(0/128/255)</code>, <code>wand=36/72/108</code></td></tr>
+    <tr><td><code>TR1–TR4</code></td><td>Bit-exact whole-pixel move &amp; 4×90° turns (nearest &amp; bilinear), float off-canvas &amp; back + 50% clip warning + undo, 50%→100% original-copy preview vs compounded apply, 30° red square 0 dark fringe</td><td class="pass">PASS (6 scales)</td><td><code>nearest/bilinear=true</code>, <code>warn=50%</code>, <code>kept=800/1600</code>, <code>bilinearErr=0, bicubicErr=0</code></td></tr>
+    <tr><td><code>FL1–FL4</code></td><td>Closed ring fill, 3-px gap leaks without gap close &amp; stays inside at 4, soft lineart halo eliminated by expand=1, selection clipping + <code>4000×3000</code> non-recursive fill</td><td class="pass">PASS (6 scales)</td><td><code>halo: 152px → 0px</code>, <code>4K fill=441.8ms</code></td></tr>
+    <tr><td><code>UI-3C</code></td><td>Pen selection mode buttons without keyboard; transform bar displays outside-canvas % warning</td><td class="pass">PASS (6 scales)</td><td><code>14/14</code> across all 6 scales</td></tr>
+    <tr><td><code>CDP-Stage3C</code></td><td>Trusted CDP pen lasso in 90° rotated + flipped view, then trusted pen stroke clipped inside</td><td class="pass">PASS (6/6)</td><td><code>sel(in=255,out=0), paint(in=255,out=0)</code></td></tr>
+    <tr><td><code>M24</code> Fault Proofs</td><td>13 Stage 3C fault proofs (<code>SE1–SE5</code>, <code>TR1–TR4</code>, <code>FL1–FL4</code>)</td><td class="pass">PASS (13/13)</td><td>Every fault caught cleanly</td></tr>
+  </table>
+
+  <h2>2. Complete Evaluation Checklist Status (<code>M0–M48</code>)</h2>
+  <table>
+    <tr><th>Items</th><th>Area</th><th>Status</th><th>Notes</th></tr>
+    <tr><td><code>M0–M24</code></td><td>Stage 1 Pen Kernel, Display Sharpness, Coalesced Input, Fault Proofs</td><td class="pass">PASS</td><td>53/53 + D4 + CDP 6/6 verified across all 6 scales + Seven real-pen pass</td></tr>
+    <tr><td><code>M25–M36</code></td><td>Stage 2 Painter (View, Layers/Undo, Curves, Brushes, Colour, PF8)</td><td class="pass">PASS</td><td>52/52 + V9 + CDP + LongUndo + PF8 verified across all 6 scales + Seven real-pen pass</td></tr>
+    <tr><td><code>M37</code></td><td>PF8 Big Brushes (all brushes at 200 px, 4s figure-8, &lt;16.7 ms/s)</td><td class="pass">PASS</td><td>All 6 Stage 3B brushes (incl. Smudge, Blender, leaning Pencil, charcoal tip) &lt;16.7 ms</td></tr>
+    <tr><td><code>M38–M42</code></td><td>Stage 3A Compositing (17 blend modes, groups/clipping/masks, adjustments, live stroke in tree, below-layer tile cache)</td><td class="pass">PASS</td><td>20/20 × 6 scales + CDP 6/6 + 12-layer GPU cache (<code>opsRun=2/15</code>) + 8/8 M24</td></tr>
+    <tr><td><code>M43–M45</code></td><td>Stage 3B Brushes (premultiplied direct smudge/blender + pre-write tile undo, screen-px timestamp speed &amp; seeded RNG, mirror-flipped symmetry tips/tilt/twist)</td><td class="pass">PASS</td><td>15/15 × 6 scales + CDP 6/6 + 13/13 M24 + PF8 (9/9) + 12-copy radial</td></tr>
+    <tr><td><code>M46–M48</code></td><td>Stage 3C Selections (mask + non-zero lasso + pen mode buttons), Transforms (floating original preview + premul resampling + edge-clip warning), Fill (non-recursive 4K + gap close ON by default + expand)</td><td class="pass">PASS</td><td>14/14 × 6 scales + CDP 6/6 + 13/13 M24 + 4K fill 491 ms / wand 127 ms</td></tr>
+  </table>
+
+  <h2>3. Real-Pen Verification</h2>
+  <p class="pend">Pending — Stage 3A, 3B, and 3C real-pen acceptance workflows to be tested by Seven on physical drawing-tablet hardware.</p>
+</body>
+</html>

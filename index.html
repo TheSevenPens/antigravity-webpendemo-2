@@ -272,6 +272,40 @@
         </dd>
       </dl>
     </section>
+
+    <section class="stage-card" id="stage-3c">
+      <div class="stage-header">
+        <h2>Stage 3C: Selections, Transforms &amp; Fill</h2>
+        <div class="badges">
+          <span class="badge ok">Automated checks: 14/14 + CDP 6/6 + 4K Fill/Wand + All Regressions PASS</span>
+          <span class="badge warn">Real-pen test: pending</span>
+        </div>
+      </div>
+      <p>Selections stored as a document mask (Rectangle, Ellipse, non-zero Lasso, Polygon, Magic Wand, pen-friendly mode buttons, feather/grow/shrink, cached marching ants, cut/copy/paste), floating Transforms with original-copy premultiplied resampling (Nearest/Bilinear/Bicubic, exact 90° turns, canvas-edge warning), and non-recursive Fill Bucket with gap closing (on by default) and expand.</p>
+      <div class="links">
+        <a class="btn primary" href="stage-3c/index.html">Open Stage 3C App</a>
+        <a class="btn" href="stage-3c/index.html?selftest">Run Self-Test</a>
+        <a class="btn" href="stage-3c/checks-report.html">Checks &amp; M0–M48 Report</a>
+        <a class="btn" href="stage-3c/perf-log.md">Performance Log</a>
+      </div>
+      <dl>
+        <dt>End tag</dt>
+        <dd><code>stage-3c-done</code> (automated complete; real-pen test pending)</dd>
+        <dt>Known limitations</dt>
+        <dd>Pixels moved off the canvas are clipped when a transform is applied (the floating selection keeps them while adjusting, the transform bar warns with the exact percentage beforehand, and Undo restores them; infinite layers are planned later); one layer transformed at a time; PNG export only; touch ignored.</dd>
+        <dt>Spec</dt>
+        <dd><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/specs/stage-3c-selections-and-transforms.md">Stage 3C: selections and transforms</a></dd>
+        <dt>Guide pages used</dt>
+        <dd>
+          <ul class="guide-list">
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/11-selections.md">11. Selections</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/12-transforms.md">12. Transforms</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/painter-depth/13-fill.md">13. Fill</a></li>
+            <li><a href="https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/painting-app-ui/selection-and-transform-tools.md">Selection and transform tools</a></li>
+          </ul>
+        </dd>
+      </dl>
+    </section>
   </main>
 </body>
 </html>

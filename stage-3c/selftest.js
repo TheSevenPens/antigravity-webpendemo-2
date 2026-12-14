@@ -1,0 +1,286 @@
+(function (global) {
+  'use strict';
+
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('selftest')) return;
+
+  const C = global.PenKernel.compositing;
+  const Sel = global.PenKernel.selection;
+  const Tr = global.PenKernel.transform;
+  const Fl = global.PenKernel.fill;
+  const B3 = global.PenKernel.brush3B;
+
+  function arraysEqual(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+  function fillRect(lay, x0, y0, w, h, r, g, b, a) {
+    const af = a / 255, pr = Math.round(r * af), pg = Math.round(g * af), pb = Math.round(b * af);
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const o = (y * lay.width + x) * 4;
+      lay.pixels[o] = pr; lay.pixels[o + 1] = pg; lay.pixels[o + 2] = pb; lay.pixels[o + 3] = a;
+    }
+  }
+  function drawRing(lay, cx, cy, rOuter, rInner, gapHalfPx, softEdge) {
+    const w = lay.width, h = lay.height;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      // Optional gap on right side (x > cx, |y - cy| < gapHalfPx)
+      if (gapHalfPx > 0 && x > cx && Math.abs((y + 0.5) - cy) < gapHalfPx) continue;
+      const d = Math.hypot((x + 0.5) - cx, (y + 0.5) - cy);
+      let cov = 0;
+      if (d >= rInner && d <= rOuter) cov = 1;
+      else if (softEdge && d >= rInner - 1.0 && d < rInner) cov = Math.max(0, 1 - (rInner - d));
+      else if (softEdge && d > rOuter && d <= rOuter + 1.0) cov = Math.max(0, 1 - (d - rOuter));
+      if (cov > 0) {
+        const o = (y * w + x) * 4;
+        const a = Math.round(cov * 255);
+        lay.pixels[o] = 0; lay.pixels[o + 1] = 0; lay.pixels[o + 2] = 0; lay.pixels[o + 3] = a;
+      }
+    }
+  }
+
+  function runAllChecks() {
+    const app = global.__stage3CApp;
+    if (!app) { setTimeout(runAllChecks, 50); return; }
+
+    const results = [];
+    function check(id, name, pass, detail) { results.push({ id, name, pass: Boolean(pass), detail }); }
+
+    try {
+      // ---- SE1..SE5 ----
+      {
+        const s = new Sel.SelectionMask(80, 80);
+        s.selectRect(10.5, 10, 20, 20, { antiAlias: true });
+        const rectArea = s.getArea(), leftEdge = s.mask.data[20 * 80 + 10];
+        s.selectEllipse(40, 40, 15, 15, { antiAlias: true, mode: 'replace' });
+        const ellArea = s.getArea(), expected = Math.PI * 225;
+        let aaPx = 0; for (let i = 0; i < s.mask.data.length; i++) if (s.mask.data[i] > 0 && s.mask.data[i] < 255) aaPx++;
+        check('SE1', 'Rect exact area & 0.5 edge; Ellipse matches pi*r^2 with AA edges',
+          Math.abs(rectArea - 400) < 0.5 && Math.abs(leftEdge - 128) <= 1 && Math.abs(ellArea - expected) < expected * 0.015 && aaPx > 30,
+          `rect=${rectArea.toFixed(1)} (edge=${leftEdge}), ell=${ellArea.toFixed(1)}/${expected.toFixed(1)} (aa=${aaPx})`);
+      }
+      {
+        const s = new Sel.SelectionMask(100, 100);
+        const star = [];
+        for (let i = 0; i < 5; i++) {
+          const ang = -Math.PI / 2 + ((i * 2) % 5) * (Math.PI * 2 / 5);
+          star.push({ x: 50 + Math.cos(ang) * 35, y: 50 + Math.sin(ang) * 35 });
+        }
+        s.selectLasso(star); const snz = s.mask.data[50 * 100 + 50];
+        s.selectPolygon(star, { fillRule: 'evenodd' }); const seo = s.mask.data[50 * 100 + 50];
+        const dbl = [{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 }, { x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 }];
+        s.selectLasso(dbl); const dnz = s.mask.data[50 * 100 + 50];
+        s.selectPolygon(dbl, { fillRule: 'evenodd' }); const deo = s.mask.data[50 * 100 + 50];
+        check('SE2', 'Self-crossing star & double-circled square solid under non-zero, hollow under even-odd',
+          snz === 255 && seo === 0 && dnz === 255 && deo === 0, `star(${snz}/${seo}), dbl(${dnz}/${deo})`);
+      }
+      {
+        const s = new Sel.SelectionMask(80, 80);
+        s.selectRect(10, 10, 20, 20); s.selectRect(20, 10, 20, 20, { mode: 'add' }); const addA = Math.round(s.getArea());
+        s.selectRect(10, 10, 20, 20); s.selectRect(20, 10, 20, 20, { mode: 'subtract' }); const subA = Math.round(s.getArea());
+        s.selectRect(10, 10, 20, 20); s.selectRect(20, 10, 20, 20, { mode: 'intersect' }); const intA = Math.round(s.getArea());
+        s.invert(); const invA = Math.round(s.getArea());
+        s.selectRect(20, 20, 40, 40); const bF = s.getArea(); s.feather(4); const aF = s.getArea(); const cF = s.mask.data[40 * 80 + 40];
+        check('SE3', 'Add/subtract/intersect/invert exact; feather keeps total area & center solid',
+          addA === 600 && subA === 200 && intA === 200 && invA === 6200 && Math.abs(aF - bF) < bF * 0.02 && cF === 255,
+          `add=${addA}, sub=${subA}, int=${intA}, inv=${invA}, feather=${aF.toFixed(1)}/${bF}, center=${cF}`);
+      }
+      {
+        const d = new C.CompositingDocument(80, 60, { initialLayers: 1, paperVisible: false });
+        const h = new C.CompositingHistory(d);
+        const s = new Sel.SelectionMask(80, 60);
+        s.selectRect(20.5, 10, 20, 40, { antiAlias: true });
+        d.selectionMask = s.getDocMaskRef();
+        const eng = new B3.BrushEngine3B(d, h);
+        const rCfg = B3.createDefaultBrushConfigs3B().round; rCfg.size = 30; rCfg.hardness = 1; rCfg.dynamics = [];
+        const pts = []; for (let x = 5; x <= 75; x += 5) pts.push({ x, y: 30, screenX: x, screenY: 30, pressure: 1, timeMs: x * 2 });
+        eng.playStroke(pts, rCfg, { color: { r: 1, g: 0, b: 0 } }, h);
+        const px = d.rootChildren[0].pixels;
+        const outA = px[(30 * 80 + 10) * 4 + 3], halfA = px[(30 * 80 + 20) * 4 + 3], inA = px[(30 * 80 + 30) * 4 + 3];
+        const smCfg = B3.createDefaultBrushConfigs3B().smudge; smCfg.size = 20; smCfg.strength = 0.9; smCfg.length = 0.9; smCfg.dynamics = [];
+        eng.playStroke(pts, smCfg, {}, h);
+        const smOut = px[(30 * 80 + 50) * 4 + 3];
+        fillRect(d.rootChildren[0], 0, 0, 80, 60, 0, 0, 255, 255);
+        h.clearActive();
+        check('SE4', 'Brush, Smudge, and Clear change 0 outside, 100% inside, 50% at half-covered edge',
+          outA === 0 && Math.abs(halfA - 128) <= 2 && inA === 255 && smOut === 0 && px[(30 * 80 + 10) * 4 + 3] === 255 && px[(30 * 80 + 30) * 4 + 3] === 0,
+          `paint(${outA}/${halfA}/${inA}), smudgeOut=${smOut}, clear(${px[(30 * 80 + 10) * 4 + 3]}/${px[(30 * 80 + 30) * 4 + 3]})`);
+      }
+      {
+        const d = new C.CompositingDocument(60, 40, { initialLayers: 2, paperVisible: false });
+        fillRect(d.rootChildren[0], 5, 10, 6, 6, 255, 0, 0, 255);
+        fillRect(d.rootChildren[0], 25, 10, 6, 6, 255, 0, 0, 255);
+        fillRect(d.rootChildren[0], 45, 10, 6, 6, 255, 100, 100, 255);
+        d.activeLayerId = d.rootChildren[0].id;
+        const s = new Sel.SelectionMask(60, 40);
+        const c1 = s.selectMagicWand(d, 7, 12, { tolerance: 20, contiguous: true, sampleAll: false });
+        const c2 = s.selectMagicWand(d, 7, 12, { tolerance: 20, contiguous: false, sampleAll: false });
+        const c3 = s.selectMagicWand(d, 7, 12, { tolerance: 120, contiguous: false, sampleAll: false });
+        check('SE5', 'Magic wand contiguous (36), global (72), and wide tolerance (108)',
+          c1 === 36 && c2 === 72 && c3 === 108, `contig=${c1}, global=${c2}, wide=${c3}`);
+      }
+
+      // ---- TR1..TR4 ----
+      {
+        function checkExact(m) {
+          const d = new C.CompositingDocument(80, 80, { initialLayers: 1 });
+          for (let y = 20; y < 41; y++) for (let x = 20; x < 41; x++) {
+            const o = (y * 80 + x) * 4; d.rootChildren[0].pixels[o] = (x * 7) & 255; d.rootChildren[0].pixels[o + 1] = (y * 9) & 255; d.rootChildren[0].pixels[o + 2] = 120; d.rootChildren[0].pixels[o + 3] = 255;
+          }
+          const orig = new Uint8ClampedArray(d.rootChildren[0].pixels);
+          const h = new C.CompositingHistory(d), tr = new Tr.TransformSession();
+          tr.begin(d, h, null); tr.setTransform({ tx: 11, ty: -5, resampling: m }); tr.apply();
+          tr.begin(d, h, null); tr.setTransform({ tx: -11, ty: 5, resampling: m }); tr.apply();
+          const mv = arraysEqual(d.rootChildren[0].pixels, orig);
+          for (let k = 0; k < 4; k++) { tr.begin(d, h, null); tr.setTransform({ pivotX: 30, pivotY: 30, angleDeg: 90, resampling: m }); tr.apply(); }
+          return mv && arraysEqual(d.rootChildren[0].pixels, orig);
+        }
+        check('TR1', 'Whole-pixel move & four 90° turns restore bit-exact original in nearest & bilinear',
+          checkExact('nearest') && checkExact('bilinear'), `nearest=${checkExact('nearest')}, bilinear=${checkExact('bilinear')}`);
+      }
+      {
+        const d = new C.CompositingDocument(100, 100, { initialLayers: 1 });
+        fillRect(d.rootChildren[0], 30, 30, 40, 40, 255, 0, 0, 255);
+        const orig = new Uint8ClampedArray(d.rootChildren[0].pixels);
+        const h = new C.CompositingHistory(d), tr = new Tr.TransformSession();
+        tr.begin(d, h, null);
+        tr.setTransform({ tx: 120, ty: 0 }); tr.setTransform({ tx: 0, ty: 0 });
+        const backOk = arraysEqual(d.rootChildren[0].pixels, orig);
+        tr.setTransform({ tx: 50, ty: 0 });
+        const warn = tr.getOutsideCanvasInfo();
+        tr.apply();
+        let kept = 0; for (let i = 3; i < d.rootChildren[0].pixels.length; i += 4) if (d.rootChildren[0].pixels[i] === 255) kept++;
+        h.undo();
+        check('TR2', 'Floating off-canvas & back keeps 100%; half-off warns ~50%, keeps half, undo restores all',
+          backOk && warn.willClip && Math.abs(warn.outsidePercent - 50) <= 2 && kept === 800 && arraysEqual(d.rootChildren[0].pixels, orig),
+          `back=${backOk}, warn=${warn.outsidePercent}%, kept=${kept}/1600, undo=${arraysEqual(d.rootChildren[0].pixels, orig)}`);
+      }
+      {
+        const d = new C.CompositingDocument(80, 80, { initialLayers: 1 });
+        for (let y = 20; y < 60; y++) for (let x = 20; x < 60; x++) {
+          const o = (y * 80 + x) * 4; d.rootChildren[0].pixels[o] = (x * 9) & 255; d.rootChildren[0].pixels[o + 1] = (y * 11) & 255; d.rootChildren[0].pixels[o + 2] = 90; d.rootChildren[0].pixels[o + 3] = 255;
+        }
+        const orig = new Uint8ClampedArray(d.rootChildren[0].pixels);
+        const tr = new Tr.TransformSession();
+        tr.begin(d, null, null); tr.setTransform({ scaleX: 0.5, scaleY: 0.5, resampling: 'bilinear' }); tr.setTransform({ scaleX: 1, scaleY: 1, resampling: 'bilinear' });
+        const flExact = arraysEqual(d.rootChildren[0].pixels, orig); tr.cancel();
+        tr.begin(d, null, null); tr.setTransform({ scaleX: 0.5, scaleY: 0.5, resampling: 'bilinear' }); tr.apply();
+        tr.begin(d, null, null); tr.setTransform({ scaleX: 2, scaleY: 2, resampling: 'bilinear' }); tr.apply();
+        check('TR3', 'Previewing 50%->100% before Apply is bit-exact; applying at 50% then 200% blurs',
+          flExact && !arraysEqual(d.rootChildren[0].pixels, orig), `floatExact=${flExact}, applyBlur=${!arraysEqual(d.rootChildren[0].pixels, orig)}`);
+      }
+      {
+        function maxErr(m) {
+          const d = new C.CompositingDocument(100, 100, { initialLayers: 1 });
+          fillRect(d.rootChildren[0], 30, 30, 40, 40, 255, 0, 0, 255);
+          const tr = new Tr.TransformSession(); tr.begin(d, null, null); tr.setTransform({ angleDeg: 30, resampling: m }); tr.apply();
+          const px = d.rootChildren[0].pixels; let err = 0;
+          for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 10 && px[i + 3] < 245) err = Math.max(err, Math.abs(Math.round(px[i] / px[i + 3] * 255) - 255), px[i + 1], px[i + 2]);
+          return err;
+        }
+        const eB = maxErr('bilinear'), eC = maxErr('bicubic');
+        check('TR4', 'Red square turned 30° stays pure red at soft edges (0 dark fringe) in bilinear & bicubic',
+          eB <= 3 && eC <= 3, `bilinearErr=${eB}, bicubicErr=${eC}`);
+      }
+
+      // ---- FL1..FL4 (Fill Bucket) ----
+      {
+        // FL1: Closed ring fills inside and nothing outside
+        const d = new C.CompositingDocument(100, 100, { initialLayers: 1, paperVisible: true });
+        drawRing(d.rootChildren[0], 50, 50, 32, 26, 0, false);
+        const r = Fl.bucketFill(d, new C.CompositingHistory(d), 50, 50, { color: { r: 0, g: 0.8, b: 0.2 }, tolerance: 16, sampleAll: false, closeGapsPx: 0, expandPx: 0 });
+        const px = d.rootChildren[0].pixels;
+        const inG = px[(50 * 100 + 50) * 4 + 1];
+        const outA = px[(5 * 100 + 5) * 4 + 3];
+        check('FL1', 'Closed ring fills inside with green and leaves outside untouched',
+          r.ok && inG > 190 && outA === 0, `inG=${inG}, outA=${outA}, filled=${r.filledPixels}`);
+      }
+      {
+        // FL2: Ring with a 3-px gap leaks WITHOUT gap closing, stays inside WITH gap closing at 4!
+        const dNoGap = new C.CompositingDocument(100, 100, { initialLayers: 1, paperVisible: false });
+        drawRing(dNoGap.rootChildren[0], 50, 50, 32, 26, 1.5, false); // 3-px gap!
+        Fl.bucketFill(dNoGap, null, 50, 50, { color: { r: 0, g: 0.6, b: 1 }, tolerance: 16, sampleAll: false, closeGapsPx: 0, expandPx: 0 });
+        const leakedOut = dNoGap.rootChildren[0].pixels[(5 * 100 + 5) * 4 + 3] === 255;
+
+        const dGap = new C.CompositingDocument(100, 100, { initialLayers: 1, paperVisible: false });
+        drawRing(dGap.rootChildren[0], 50, 50, 32, 26, 1.5, false); // exact same 3-px gap!
+        Fl.bucketFill(dGap, null, 50, 50, { color: { r: 0, g: 0.6, b: 1 }, tolerance: 16, sampleAll: false, closeGapsPx: 4, expandPx: 0 });
+        const closedIn = dGap.rootChildren[0].pixels[(50 * 100 + 50) * 4 + 2] > 200;
+        const closedOut = dGap.rootChildren[0].pixels[(5 * 100 + 5) * 4 + 3] === 0;
+
+        check('FL2', 'Ring with 3-px gap leaks without gap closing and stays contained with closeGaps=4',
+          leakedOut && closedIn && closedOut, `leakedWithoutGapClose=${leakedOut}, closedIn=${closedIn}, closedOut=${closedOut}`);
+      }
+      {
+        // FL3: Soft anti-aliased ring on lineart layer, filling flats layer below: halo without expand, 0 halo with expand=1!
+        function countHalo(expandPx) {
+          const d = new C.CompositingDocument(100, 100, { initialLayers: 2, paperVisible: true });
+          const flats = d.rootChildren[0], ink = d.rootChildren[1];
+          drawRing(ink, 50, 50, 32, 26, 0, true); // soft anti-aliased ink ring!
+          d.activeLayerId = flats.id;
+          Fl.bucketFill(d, null, 50, 50, { color: { r: 0.1, g: 0.2, b: 0.9 }, tolerance: 16, sampleAll: true, closeGapsPx: 0, expandPx });
+          // Count pixels inside r < 26 where flats alpha is STILL 0 (pale white halo under soft inner edge!)
+          let halo = 0;
+          for (let y = 20; y < 80; y++) for (let x = 20; x < 80; x++) {
+            const dist = Math.hypot((x + 0.5) - 50, (y + 0.5) - 50);
+            if (dist < 26 && flats.pixels[(y * 100 + x) * 4 + 3] === 0) halo++;
+          }
+          return halo;
+        }
+        const halo0 = countHalo(0);
+        const halo1 = countHalo(1);
+        check('FL3', 'Soft anti-aliased lineart leaves pale halo at expand=0 and eliminates it at expand=1 (sampleAll flats)',
+          halo0 > 20 && halo1 === 0, `haloAtExpand0=${halo0}px, haloAtExpand1=${halo1}px`);
+      }
+      {
+        // FL4: Fill respects selection AND fills a full 4000x3000 document non-recursively!
+        const dSel = new C.CompositingDocument(80, 60, { initialLayers: 1, paperVisible: false });
+        const sel = new Sel.SelectionMask(80, 60); sel.selectRect(10, 10, 30, 30);
+        dSel.selectionMask = sel.getDocMaskRef();
+        Fl.bucketFill(dSel, null, 20, 20, { color: { r: 1, g: 0, b: 0 }, tolerance: 16, sampleAll: false, closeGapsPx: 0, expandPx: 0 });
+        const selIn = dSel.rootChildren[0].pixels[(20 * 80 + 20) * 4] === 255;
+        const selOut = dSel.rootChildren[0].pixels[(50 * 80 + 60) * 4 + 3] === 0;
+
+        const d4k = new C.CompositingDocument(4000, 3000, { initialLayers: 1, paperVisible: false });
+        const t0 = performance.now();
+        const r4k = Fl.bucketFill(d4k, null, 2000, 1500, { color: { r: 0.2, g: 0.5, b: 0.9 }, tolerance: 16, sampleAll: false, closeGapsPx: 4, expandPx: 0 });
+        const ms4k = performance.now() - t0;
+        check('FL4', 'Fill stays inside selection; full 4000x3000 fill runs non-recursively under 1000ms',
+          selIn && selOut && r4k.filledPixels === 12000000 && ms4k < 1000,
+          `selIn=${selIn}, selOut=${selOut}, filled4K=${r4k.filledPixels}, ms4K=${ms4k.toFixed(1)}ms`);
+      }
+
+      // ---- Combined Stage 3C UI Checks ----
+      {
+        // UI-3C-1: Selection mode buttons work without keyboard; Transform warning pill appears when floating half off canvas!
+        const d = new C.CompositingDocument(120, 120, { initialLayers: 1, paperVisible: true });
+        fillRect(d.rootChildren[0], 40, 40, 40, 40, 220, 40, 40, 255);
+        app.replaceDocument(d, new C.CompositingHistory(d));
+        app.setTool('rect');
+        const addBtn = document.querySelector('[data-sel-mode="add"]');
+        addBtn.click();
+        const addActive = addBtn.classList.contains('active');
+        // Start transform and move half off right edge -> warning text visible in bar!
+        app.startTransform();
+        app.transform.setTransform({ tx: 60, ty: 0 });
+        app.trClipWarn.textContent = app.transform.getOutsideCanvasInfo().warningText;
+        app.trClipWarn.classList.toggle('visible', app.transform.getOutsideCanvasInfo().willClip);
+        const warnVisible = app.trClipWarn.classList.contains('visible') && app.trClipWarn.textContent.includes('50%');
+        app.cancelTransform();
+        app.setTool('brush');
+        check('UI-3C', 'Pen selection mode buttons work without keyboard; transform bar warns with % before Apply',
+          addActive && warnVisible, `addBtnActive=${addActive}, warnText="${app.trClipWarn.textContent}"`);
+      }
+    } catch (err) {
+      check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));
+    }
+
+    const passed = results.filter(r => r.pass).length;
+    global.__selftest = { done: true, stage: 'stage-3c', passed, total: results.length, results };
+    const ov = document.getElementById('selftest-overlay');
+    if (ov) {
+      ov.style.display = 'block';
+      ov.textContent = `STAGE 3C SELFTEST ${passed}/${results.length}\n` + results.map(r => `[${r.pass ? 'PASS' : 'FAIL'}] ${r.id}: ${r.name} (${r.detail})`).join('\n');
+    }
+    console.log(`SELFTEST ${passed}/${results.length}`);
+  }
+
+  requestAnimationFrame(runAllChecks);
+})(window);

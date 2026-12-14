@@ -1,75 +1,82 @@
 # antigravity-webpendemo-2
 
-Stage 1 (pen tester) and Stage 2 (painter) built from scratch from the [*Build a pen web app*](https://github.com/TheSevenPens/devnotes/blob/af608546610b278f7682a4c23baa09e0059ceb7d/docs/build-a-pen-web-app/README.md) guide, *Pressure curves*, *Painting app UI*, and stage specs ([TheSevenPens/devnotes#88](https://github.com/TheSevenPens/devnotes/issues/88)).
+Stages 1, 2, 3A, 3B, and 3C built from scratch from the [*Build a pen web app*](https://github.com/TheSevenPens/devnotes/blob/d59450ac55a37b35306554ab5438b90390832972/docs/build-a-pen-web-app/README.md) guide and stage specs ([Stage 1–2: devnotes#88](https://github.com/TheSevenPens/devnotes/issues/88), [Stage 3: devnotes#95](https://github.com/TheSevenPens/devnotes/issues/95)).
 
 Built with zero runtime build step and zero npm dependencies: classic static HTML/CSS/JS scripts that run identically from disk (`file://`), through a local dev server with live-reload injection, and from a GitHub Pages subpath (`/antigravity-webpendemo-2/`).
 
-## Layout
+## Stages & Tags
 
-- `index.html` — Root launcher with links to both stages, check reports, and pinned guide commit (`af608546610b278f7682a4c23baa09e0059ceb7d`).
-- `stage-1/` — **Stage 1: Pen tester** (`index.html`, `app.js`, `selftest.js`, `checks-report.html`, `perf-log.md`).
-- `stage-2/` — **Stage 2: Painter** (`index.html`, `app.js`, `selftest.js`, `checks-report.html`, `perf-log.md`).
-- `shared/` — Reusable UI-free kernel modules:
-  - `shared/input/` — Pointer filtering, contact/eraser rules, coalesced event extraction, angle conversion.
-  - `shared/surface/` — Stage 1 float surface & layer stack; Stage 2 multi-layer `PainterDocument` (`Uint8ClampedArray` premultiplied RGBA + `64×64` tile tracking) and `HistoryManager` (swap-in-place tile undo with 512 MB budget).
-  - `shared/display/` — Sharp device-pixel canvas sizing via `ResizeObserver` (`device-pixel-content-box`) and exact pointer mapping.
-  - `shared/view/` — Single `ViewTransform` object (zoom ladder, rotation, H/V flips, exact 100% snapping, tilt azimuth conversion).
-  - `shared/pressure/` — Pressure curve (`low`, `high`, `bend`), separate pressure & position EMAs, straight-line catch-up, taper & minimum width.
-  - `shared/colour/` — Exact `RGB ↔ HSV` (preserving hue through grey), `#rgb`/`#rrggbb` parser, OKLCH lightness, fg/bg swap, recent colours on stroke use.
-  - `shared/brush/` — Stage 1 brush engine (`brush.js`) and Stage 2 `PainterBrushEngine` (`painter-brush.js`).
-  - `shared/replay/` — Stroke recording JSON serializer, synthetic generators, and bundled Stroke Corpus v8 recording.
-- `test/` — Zero-dependency `.NET 10` Chrome DevTools Protocol (CDP) test harness (`PenHarness.csproj`) driving real Chrome (`--force-device-scale-factor`) for startup checks, multi-scale selftests, device-pixel screenshots (`D4`, `V9`), trusted CDP pen input, long-session undo, and visible-GPU speed benchmarks.
+- **`stage-1/`** (`stage-1-done`) — **Stage 1: Pen tester** (real-pen tested by Seven).
+- **`stage-2/`** (`stage-2-done`) — **Stage 2: Painter** (real-pen tested by Seven).
+- **`stage-3a/`** (`stage-3a-done`) — **Stage 3A: Compositing** (17 W3C+Add blend modes, isolated & pass-through groups, clipping runs, layer/group/adjustment masks, Invert/HSL/Levels adjustments, live stroke in tree, lazy per-tile below-layer cache; *real-pen test pending*).
+- **`stage-3b/`** (`stage-3b-done`) — **Stage 3B: Brushes that move paint** (premultiplied Smudge & Blender, 6-input × 6-setting Dynamics with per-pairing curves, backward-sampled Tips, document-fixed Texture LUTs, screen-pixel Pulled-String Stabiliser, document-space Symmetry, 7-category Brush Settings panel; *real-pen test pending*).
+- **`stage-3c/`** (`stage-3c-done`) — **Stage 3C: Selections, transforms & fill** (mask-backed Rect/Ellipse/non-zero Lasso/Polygon/Magic Wand, pen mode buttons, cached marching ants, cut/copy/paste, floating premultiplied Nearest/Bilinear/Bicubic Transforms with edge-clipping warning, non-recursive Fill Bucket with gap closing ON by default & expand; *real-pen test pending*).
+
+## Shared UI-Free Engine (`shared/`)
+
+- `shared/input/` — Pointer filtering, contact/eraser rules, coalesced event extraction, angle conversion.
+- `shared/display/` — Sharp device-pixel canvas sizing via `ResizeObserver` (`device-pixel-content-box`) and exact pointer mapping.
+- `shared/view/` — `ViewTransform` (zoom ladder, rotation, H/V flips, exact 100% snapping, tilt azimuth & twist conversion).
+- `shared/pressure/` — Pressure curve (`low`, `high`, `bend`), separate pressure & position EMAs, catch-up, taper, minimum width.
+- `shared/colour/` — Exact `RGB ↔ HSV`, hex parser, OKLCH lightness, fg/bg swap, recent colours.
+- `shared/mask/` — `GrayMask` with `64×64` swap-in-place tile undo.
+- `shared/compositing/` — `blend.js` (all 17 blend modes & Invert/HSL/Levels) and `tree-document.js` (`CompositingDocument` + `CompositingHistory`, flat compiled op list, lazy below-layer tile cache, sparse dirty-tile syncing).
+- `shared/brush/` — `brush.js` (Stage 1), `painter-brush.js` (Stage 2/3A), `smudge.js`, `dynamics.js`, `stroke-mods.js`, `brush-engine-3b.js` (Stage 3B/3C).
+- `shared/selection/` — `selection.js` (`SelectionMask`, shapes, non-zero lasso, feather/grow/shrink, Magic Wand, cached marching ants) and `fill.js` (non-recursive scanline Fill Bucket with gap closing & expand).
+- `shared/transform/` — `transform.js` (`TransformSession`, exact quarter turns, premultiplied Nearest/Bilinear/Bicubic resampling, outside-canvas warning, cut/copy/paste).
+- `shared/replay/` — Stroke recording JSON serializer, synthetic generators, and bundled Stroke Corpus v8 recording.
 
 ## How to run
 
-1. **Direct from disk (`file://`):** Open `index.html`, `stage-1/index.html`, or `stage-2/index.html` directly in Chrome or Edge.
-2. **Local dev server (with live-reload script injection):**
+1. **Direct from disk (`file://`):** Open `index.html` or any `stage-*/index.html` directly in Chrome or Edge.
+2. **Local dev server (with live-reload injection):**
    ```powershell
    dotnet run --project test\PenHarness.csproj -- serve --port 8080
    ```
-   Then open `http://127.0.0.1:8080/`.
 3. **GitHub Pages subpath simulation:**
    ```powershell
    dotnet run --project test\PenHarness.csproj -- serve --port 8080 --pages
    ```
-   Then open `http://127.0.0.1:8080/antigravity-webpendemo-2/`.
-4. **In-browser self-test:** Append `?selftest` to `stage-1/index.html` or `stage-2/index.html`.
+4. **In-browser self-test:** Append `?selftest` to any stage's `index.html`.
 
 ## How to run the automated verification suite
 
-Build the test harness once:
+Build the `.NET 10` CDP harness once:
 
 ```powershell
 dotnet build test\PenHarness.csproj
 ```
 
-Then run any check:
+Then run checks across all 6 display scales (`1, 1.25, 1.5, 2, 2.25, 3`):
 
 ```powershell
-# Startup checks (E1-E4: disk file://, dev server with live-reload injection, GitHub Pages subpath)
-dotnet run --project test\PenHarness.csproj --no-build -- check-startup index.html
-dotnet run --project test\PenHarness.csproj --no-build -- check-startup stage-1/index.html
-dotnet run --project test\PenHarness.csproj --no-build -- check-startup stage-2/index.html
+# Startup & launcher link checks (E1-E4)
+dotnet run --project test\PenHarness.csproj --no-build -- check-startup stage-3c/index.html --stage 2
 dotnet run --project test\PenHarness.csproj --no-build -- check-links
 
-# Stage 1 checks (53 in-page + D4 device-pixel screenshots + trusted CDP T1-T6 + visible-GPU perf)
+# Stage 1, 2, 3A, 3B, 3C selftests & trusted CDP pen checks
 dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-1/index.html --scales 1,1.25,1.5,2,2.25,3 --check-d4
-dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-1/index.html --scales 1.25,1.5 --offset 0.37 --check-d4
 dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage1 --scales 1,1.25,1.5,2,2.25,3
-dotnet run --project test\PenHarness.csproj --no-build -- pf3 stage-1/index.html --visible
-dotnet run --project test\PenHarness.csproj --no-build -- perf-stage1 --visible --scales 2.25,3 --ten-sec
-
-# Stage 2 checks (52 in-page incl. CF1-CF5 + V9 screenshots + trusted CDP V7 + 4000x3000 long undo + visible-GPU perf)
 dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-2/index.html --scales 1,1.25,1.5,2,2.25,3
-dotnet run --project test\PenHarness.csproj --no-build -- v9-stage2 --scales 1,1.25,1.5,2,2.25,3
 dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage2 --scales 1,1.25,1.5,2,2.25,3
-dotnet run --project test\PenHarness.csproj --no-build -- long-undo-stage2
-dotnet run --project test\PenHarness.csproj --no-build -- perf-stage2 --visible --scale 2.25
+dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-3a/index.html --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage3a --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-3b/index.html --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage3b --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- selftest stage-3c/index.html --scales 1,1.25,1.5,2,2.25,3
+dotnet run --project test\PenHarness.csproj --no-build -- cdp-stage3c --scales 1,1.25,1.5,2,2.25,3
+
+# Visible-GPU speed benchmarks (4000x3000 @ 2.25x scale)
+dotnet run --project test\PenHarness.csproj --no-build -- pf8 stage-3c/index.html --visible --scale 2.25 --brushes round,airbrush,eraser,pencil,smudge,blender
+dotnet run --project test\PenHarness.csproj --no-build -- perf-stage3a --visible --scale 2.25
+dotnet run --project test\PenHarness.csproj --no-build -- perf-stage3b --visible --scale 2.25
+dotnet run --project test\PenHarness.csproj --no-build -- perf-stage3c --visible --scale 2.25
 ```
 
 ## Real-pen testing status
 
-Both Stage 1 (`P1–P14`) and Stage 2 (`RP1–RP10`, sketch-to-ink workflow, and pen eraser end) remain **`pending`** for human testing with real drawing-tablet hardware. Neither stage is claimed finished until physical-pen acceptance testing passes.
+- **Stage 1 & Stage 2:** real-pen tested by Seven (passed).
+- **Stage 3A, 3B, 3C:** automated checks complete; **real-pen testing is `pending`** for human verification with physical drawing-tablet hardware. None of Stage 3A/3B/3C is claimed finished until real-pen testing passes.
 
 ## Attribution
 

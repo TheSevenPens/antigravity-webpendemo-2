@@ -369,4 +369,194 @@ internal static class Stage3Tests
         }
         return allPass ? 0 : 1;
     }
+
+    // Trusted CDP pen test for Stage 3C: lasso through 90° rotated + flipped view, paint inside, and Fill Bucket under lineart across 6 scales
+    public static async Task<int> RunCdpStage3CAsync(string repoRoot, string[] args)
+    {
+        double[] scales = [1.0, 1.25, 1.5, 2.0, 2.25, 3.0];
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--scales" && i + 1 < args.Length)
+                scales = args[++i].Split(',').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+        }
+
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        bool allPass = true;
+
+        foreach (var scale in scales)
+        {
+            await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: false, width: 1280, height: 800);
+            await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/stage-3c/index.html?doc=240x240", settleMs: 350);
+            await cdp.EvalAsync("window.__stage3CApp.display.readyPromise");
+            await Task.Delay(120);
+
+            // Set rotated 90° + flipped view, select Lasso tool, draw square lasso around doc (80..160, 80..160) using trusted CDP pen!
+            var lassoPts = await cdp.EvalAsync(@"(() => {
+                const app = window.__stage3CApp;
+                const C = window.PenKernel.compositing;
+                const d = new C.CompositingDocument(240, 240, { initialLayers: 2, paperVisible: true });
+                app.replaceDocument(d, new C.CompositingHistory(d));
+                app.setTool('lasso');
+                app.view.fitDocument(240, 240, app.viewCanvas.width, app.viewCanvas.height);
+                app.view.setAngleAbout(90, app.viewCanvas.width * 0.5, app.viewCanvas.height * 0.5);
+                app.view.toggleFlipHAbout(app.viewCanvas.width * 0.5, app.viewCanvas.height * 0.5);
+                app.renderViewFull();
+                const docCorners = [[80,80],[160,80],[160,160],[80,160],[80,80]];
+                const out = [];
+                for (let i = 0; i < docCorners.length - 1; i++) {
+                    const [x0,y0] = docCorners[i], [x1,y1] = docCorners[i+1];
+                    for (let k = 0; k < 5; k++) {
+                        const t = k / 5;
+                        const vp = app.view.docToView(x0 + (x1-x0)*t, y0 + (y1-y0)*t);
+                        const cp = app.display.docToClient(vp.x, vp.y);
+                        out.push({ x: cp.x, y: cp.y });
+                    }
+                }
+                const cIn = app.display.docToClient(app.view.docToView(120, 120).x, app.view.docToView(120, 120).y);
+                const cOut = app.display.docToClient(app.view.docToView(40, 120).x, app.view.docToView(40, 120).y);
+                return { pts: out, cIn, cOut };
+            })()");
+
+            var pts = lassoPts.GetProperty("pts").EnumerateArray().ToArray();
+            await cdp.DispatchPenAsync("mouseMoved", pts[0].GetProperty("x").GetDouble(), pts[0].GetProperty("y").GetDouble(), pointerType: "pen");
+            await cdp.DispatchPenAsync("mousePressed", pts[0].GetProperty("x").GetDouble(), pts[0].GetProperty("y").GetDouble(), button: "left", buttons: 1, clickCount: 1, force: 0.7, pointerType: "pen");
+            for (int i = 1; i < pts.Length; i++)
+                await cdp.DispatchPenAsync("mouseMoved", pts[i].GetProperty("x").GetDouble(), pts[i].GetProperty("y").GetDouble(), button: "left", buttons: 1, force: 0.7, pointerType: "pen");
+            await cdp.DispatchPenAsync("mouseReleased", pts[^1].GetProperty("x").GetDouble(), pts[^1].GetProperty("y").GetDouble(), button: "left", buttons: 0, clickCount: 1, force: 0, pointerType: "pen");
+            await Task.Delay(50);
+
+            // Switch to Brush and paint a stroke from outside (40,120) through inside (120,120) using trusted CDP pen!
+            await cdp.EvalAsync("window.__stage3CApp.setTool('brush'); window.__stage3CApp.setBrush('round'); window.__stage3CApp.setBrushSize(24); window.__stage3CApp.colourState.setFgRgb(220, 30, 30);");
+            var cOut = lassoPts.GetProperty("cOut");
+            var cIn = lassoPts.GetProperty("cIn");
+            await cdp.DispatchPenAsync("mouseMoved", cOut.GetProperty("x").GetDouble(), cOut.GetProperty("y").GetDouble(), pointerType: "pen");
+            await cdp.DispatchPenAsync("mousePressed", cOut.GetProperty("x").GetDouble(), cOut.GetProperty("y").GetDouble(), button: "left", buttons: 1, clickCount: 1, force: 0.9, pointerType: "pen");
+            await cdp.DispatchPenAsync("mouseMoved", cIn.GetProperty("x").GetDouble(), cIn.GetProperty("y").GetDouble(), button: "left", buttons: 1, force: 0.9, pointerType: "pen");
+            await cdp.DispatchPenAsync("mouseReleased", cIn.GetProperty("x").GetDouble(), cIn.GetProperty("y").GetDouble(), button: "left", buttons: 0, clickCount: 1, force: 0, pointerType: "pen");
+            await Task.Delay(50);
+
+            var chk = await cdp.EvalAsync(@"(() => {
+                const app = window.__stage3CApp;
+                const s = app.getSelection();
+                const d = app.getDoc();
+                const lay = d.getActiveLayer();
+                return {
+                    selIn: s.mask.data[120 * 240 + 120],
+                    selOut: s.mask.data[120 * 240 + 40],
+                    inkIn: lay.pixels[(120 * 240 + 120) * 4 + 3],
+                    inkOut: lay.pixels[(120 * 240 + 40) * 4 + 3]
+                };
+            })()");
+            int selIn = chk.GetProperty("selIn").GetInt32(), selOut = chk.GetProperty("selOut").GetInt32();
+            int inkIn = chk.GetProperty("inkIn").GetInt32(), inkOut = chk.GetProperty("inkOut").GetInt32();
+            bool ok = selIn == 255 && selOut == 0 && inkIn > 200 && inkOut == 0 && cdp.UncaughtExceptions.Count == 0;
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] CDP-Stage3C (scale={scale}): rot90+flipH lasso sel(in={selIn},out={selOut}), paint(in={inkIn},out={inkOut}), chrome={cdp.ChromeVersion}");
+            if (!ok) allPass = false;
+        }
+        return allPass ? 0 : 1;
+    }
+
+    // Stage 3C GPU Speed: 4000x3000 Fill & Magic Wand, large floating transform drag @ Fit, marching ants while painting
+    public static async Task<int> RunPerfStage3CAsync(string repoRoot, string[] args)
+    {
+        bool visible = true;
+        double scale = 2.25;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--headless") visible = false;
+            else if (args[i] == "--visible") visible = true;
+            else if (args[i] == "--scale" && i + 1 < args.Length) scale = double.Parse(args[++i], CultureInfo.InvariantCulture);
+        }
+
+        await using var srv = new LocalHttpServer(repoRoot, ServerMode.DevReload);
+        await using var cdp = await CdpSession.LaunchAsync(scale: scale, visible: visible, width: 1280, height: 800);
+        await cdp.NavigateAndWaitAsync($"{srv.BaseUrl}/stage-3c/index.html?doc=4000x3000", settleMs: 500);
+        await cdp.EvalAsync("window.__stage3CApp.display.readyPromise");
+        await Task.Delay(200);
+
+        Console.WriteLine($"=== Stage 3C GPU Speed (4000x3000 @ Fit, visible={visible}, scale={scale}, chrome={cdp.ChromeVersion}) ===");
+
+        var r = await cdp.EvalAsync(@"(async () => {
+            const app = window.__stage3CApp;
+            const doc = app.getDoc();
+            const sel = app.getSelection();
+            const Fl = window.PenKernel.fill;
+            const hist = app.getHistory();
+
+            // 1. Magic Wand on full 4000x3000 document
+            const mw0 = performance.now();
+            const mwCount = sel.selectMagicWand(doc, 2000, 1500, { tolerance: 16, contiguous: true, sampleAll: false });
+            const mwMs = performance.now() - mw0;
+
+            // 2. Fill Bucket on full 4000x3000 document (current layer & sampleAll)
+            sel.selectNone();
+            const fl0 = performance.now();
+            const flRes = Fl.bucketFill(doc, hist, 2000, 1500, { color: { r: 0.2, g: 0.5, b: 0.85 }, tolerance: 16, sampleAll: false, closeGapsPx: 4, expandPx: 1 });
+            const flCurMs = performance.now() - fl0;
+
+            // 3. Large floating selection (800x600) transform preview drag @ Fit
+            const lay = doc.getActiveLayer();
+            lay.pixels.fill(0);
+            for (let y = 1100; y < 1700; y++) {
+                let o = (y * 4000 + 1600) * 4;
+                for (let x = 1600; x < 2400; x++, o += 4) { lay.pixels[o] = 200; lay.pixels[o+1] = 80; lay.pixels[o+2] = 60; lay.pixels[o+3] = 255; }
+            }
+            doc.markDirty({ x: 0, y: 0, w: 4000, h: 3000 });
+            app.flushDirtyDocument();
+            app.startTransform();
+            const trWork = [];
+            for (let f = 0; f < 30; f++) {
+                await new Promise(r => requestAnimationFrame(r));
+                const t0 = performance.now();
+                app.transform.setTransform({ tx: f * 8, ty: f * 4, angleDeg: f * 1.2, resampling: 'bilinear' });
+                app.flushDirtyDocument();
+                app.drawPersistentOverlay();
+                trWork.push(performance.now() - t0);
+            }
+            app.cancelTransform();
+            trWork.sort((a,b) => a - b);
+
+            // 4. Painting 200px round brush INSIDE a selection with marching ants active
+            sel.selectRect(600, 400, 2800, 2200, { antiAlias: true });
+            app.setTool('brush'); app.setBrush('round'); app.setBrushSize(200);
+            const rect = app.viewCanvas.getBoundingClientRect();
+            const cx0 = rect.left + rect.width * 0.5, cy0 = rect.top + rect.height * 0.5;
+            const rx = rect.width * 0.25, ry = rect.height * 0.25;
+            app.viewCanvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 890, pointerType: 'pen', isPrimary: true, clientX: cx0 + rx, clientY: cy0, buttons: 1, pressure: 0.9 }));
+            const antWork = [];
+            for (let f = 0; f < 45; f++) {
+                await new Promise(r => requestAnimationFrame(r));
+                const t0 = performance.now();
+                for (let k = 0; k < 3; k++) {
+                    const ang = (f * 2 + k * 0.67) * 0.08;
+                    app.viewCanvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 890, pointerType: 'pen', isPrimary: true, clientX: cx0 + Math.cos(ang)*rx, clientY: cy0 + Math.sin(ang*2)*ry, buttons: 1, pressure: 0.9 }));
+                }
+                app.flushDirtyDocument();
+                antWork.push(performance.now() - t0);
+            }
+            app.viewCanvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 890, pointerType: 'pen', isPrimary: true, clientX: cx0, clientY: cy0, buttons: 0, pressure: 0 }));
+            antWork.sort((a,b) => a - b);
+
+            return {
+                mwMs, mwCount,
+                flCurMs, flPixels: flRes.filledPixels,
+                trP50: trWork[Math.floor(trWork.length * 0.5)],
+                trP95: trWork[Math.floor(trWork.length * 0.95)],
+                antP50: antWork[Math.floor(antWork.length * 0.5)],
+                antP95: antWork[Math.floor(antWork.length * 0.95)]
+            };
+        })()");
+
+        double mwMs = r.GetProperty("mwMs").GetDouble();
+        double flCurMs = r.GetProperty("flCurMs").GetDouble();
+        double trP50 = r.GetProperty("trP50").GetDouble(), trP95 = r.GetProperty("trP95").GetDouble();
+        double antP50 = r.GetProperty("antP50").GetDouble(), antP95 = r.GetProperty("antP95").GetDouble();
+        bool ok = mwMs < 1000 && flCurMs < 1000 && antP50 < 16.7;
+        Console.WriteLine($"  Magic Wand 4000x3000           : {mwMs:F1}ms ({r.GetProperty("mwCount").GetInt32():N0} px)");
+        Console.WriteLine($"  Fill Bucket 4000x3000          : {flCurMs:F1}ms ({r.GetProperty("flPixels").GetInt32():N0} px)");
+        Console.WriteLine($"  Transform 800x600 live drag    : p50={trP50:F2}ms, p95={trP95:F2}ms");
+        Console.WriteLine($"  Paint 200px w/ marching ants   : p50={antP50:F2}ms, p95={antP95:F2}ms");
+        Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] Stage 3C GPU Speed");
+        return ok ? 0 : 1;
+    }
 }

@@ -489,10 +489,20 @@
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         const closedOnEsc = !backdrop.classList.contains('open');
 
-        const ok = zeroConflicts && counts.commands >= 32 && conflictDetected && domSynced
-          && opened && totalRows === expectedRows && filteredRows === 1 && stayedBrushWhileTyping && closedOnEsc;
-        check('UI-3C-4', 'Central HotkeyRegistry (0 conflicts, fault-checked detector, DOM sync, Help -> Keyboard Shortcuts dialog)',
-          ok, `cmds=${counts.commands}, conflicts=${counts.conflicts}, faultDetect=${conflictDetected}, domSync=${domSynced}, rows=${totalRows}/${expectedRows}, filter=${filteredRows}, escClose=${closedOnEsc}`);
+        // 'e' switches to Brush + Eraser (even from Fill); 'b' returns to previous painting brush (Pencil)
+        app.setBrush('pencil');
+        app.setTool('fill');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+        const eraserActivated = app.getTool() === 'brush' && app.getBrushId() === 'eraser';
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true }));
+        const restoredPencil = app.getTool() === 'brush' && app.getBrushId() === 'pencil';
+        const eraserTooltipSynced = document.querySelector('[data-brush="eraser"]').title.includes('(E)');
+
+        const ok = zeroConflicts && counts.commands >= 33 && conflictDetected && domSynced
+          && opened && totalRows === expectedRows && filteredRows === 1 && stayedBrushWhileTyping && closedOnEsc
+          && eraserActivated && restoredPencil && eraserTooltipSynced;
+        check('UI-3C-4', 'Central HotkeyRegistry (0 conflicts, fault-checked detector, DOM sync, E->Eraser/B->Brush, Help -> Keyboard Shortcuts dialog)',
+          ok, `cmds=${counts.commands}, conflicts=${counts.conflicts}, faultDetect=${conflictDetected}, domSync=${domSynced}, e=${eraserActivated}, b=${restoredPencil}, rows=${totalRows}/${expectedRows}, filter=${filteredRows}, escClose=${closedOnEsc}`);
       }
     } catch (err) {
       check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));

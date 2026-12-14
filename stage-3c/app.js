@@ -310,6 +310,7 @@
   let noticeTimer = null;
 
   let currentBrushId = 'round';
+  let lastPaintBrushId = 'round';
   let eraseMode = false;
   let eyedropperMode = 'composite'; // 'composite' | 'layer'
   let lastLiveRawP = null;
@@ -2500,7 +2501,14 @@
   flipHBtn.addEventListener('click', () => { const c = viewCenter(); view.toggleFlipHAbout(c.x, c.y); renderViewFull(); updateViewControls(); });
   flipVBtn.addEventListener('click', () => { const c = viewCenter(); view.toggleFlipVAbout(c.x, c.y); renderViewFull(); updateViewControls(); });
 
-  brushButtons.forEach(btn => btn.addEventListener('click', () => { currentBrushId = btn.getAttribute('data-brush'); syncBrushControls(); }));
+  function selectBrush(id) {
+    if (!brushConfigs[id]) return;
+    currentBrushId = id;
+    if (id !== 'eraser') lastPaintBrushId = id;
+    syncBrushControls();
+    drawPersistentOverlay();
+  }
+  brushButtons.forEach(btn => btn.addEventListener('click', () => selectBrush(btn.getAttribute('data-brush'))));
   paintModeRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eraseMode = r.value === 'erase'; updateViewControls(); } }));
   eyedropperRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eyedropperMode = r.value; updateViewControls(); } }));
 
@@ -2604,6 +2612,7 @@
   }
 
   function closeShortcutsModal() {
+    if (shortcutsFilter && document.activeElement === shortcutsFilter) shortcutsFilter.blur();
     shortcutsBackdrop.classList.remove('open');
   }
 
@@ -2614,7 +2623,8 @@
 
   hotkeys.registerAll([
     // Tools, Brush & Colour
-    { id: 'tool.brush', category: 'Tools & Brush', label: 'Brush tool', shortcut: 'b', run: () => setTool('brush') },
+    { id: 'tool.brush', category: 'Tools & Brush', label: 'Brush tool', shortcut: 'b', run: () => { if (currentBrushId === 'eraser') selectBrush(lastPaintBrushId); setTool('brush'); } },
+    { id: 'brush.eraser', category: 'Tools & Brush', label: 'Eraser brush', shortcut: 'e', run: () => { selectBrush('eraser'); setTool('brush'); } },
     { id: 'tool.select', category: 'Tools & Brush', label: 'Select tool (last shape)', shortcut: 's', run: () => setTool('select') },
     { id: 'tool.fill', category: 'Tools & Brush', label: 'Fill Bucket tool', shortcut: 'g', run: () => setTool('fill') },
     { id: 'tool.eyedropper', category: 'Tools & Brush', label: 'Eyedropper tool', shortcut: 'i', run: () => setTool('eyedropper') },
@@ -2763,7 +2773,7 @@
     openBlendMenu, previewBlendMode, cancelBlendMenuPreview, commitBlendMode,
     setEyedropperMode: m => { eyedropperMode = m; eyedropperRadios.forEach(r => r.checked = (r.value === m)); },
     setThumbnailsEnabled: v => { thumbnailsEnabled = Boolean(v); },
-    setBrush: id => { currentBrushId = id; syncBrushControls(); },
+    setBrush: id => selectBrush(id),
     setEraseMode: v => { eraseMode = Boolean(v); paintModeRadios.forEach(r => r.checked = (r.value === (eraseMode ? 'erase' : 'paint'))); updateViewControls(); },
     setBrushSize: sz => { activeBrushConfig().size = sz; syncBrushControls(); },
     setBrushColor: c => { colourState.setFgRgb(Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)); syncColourUI(); },

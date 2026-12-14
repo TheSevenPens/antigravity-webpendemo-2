@@ -426,6 +426,52 @@
         check('UI-3C-3', 'Tools selector & contextual Tool Options (Select memory, Fill, direct pen Eyedropper, sidebar Transform)',
           ok, `sel=${selPaneOpen}(lassoMem=${rememberedLasso}), fill=${fillPaneOpen}, pick=${pickPaneOpen}(rgb=${picked.r},${picked.g},${picked.b}), trInSidebar=${trPaneOpen}`);
       }
+      {
+        // UI-3C-4: Central HotkeyRegistry (0 conflicts, real conflict detection, DOM menu/tooltip sync, Help -> Keyboard Shortcuts dialog & search filter)
+        const HK = global.PenKernel.hotkeys;
+        const counts = app.hotkeys.getCounts();
+        const zeroConflicts = app.hotkeys.getConflicts().length === 0;
+
+        // Fault check: scratch registry with duplicate 'b' binding MUST report a conflict
+        const probe = new HK.HotkeyRegistry();
+        probe.register({ id: 'a', label: 'A', shortcut: 'b', run: () => {} });
+        probe.register({ id: 'b', label: 'B', shortcut: 'B', run: () => {} });
+        const conflictDetected = probe.getConflicts().length === 1 && probe.getConflicts()[0].combo === 'b';
+
+        // DOM sync from single source of truth
+        const undoLabel = document.querySelector('#undo-btn .menu-shortcut').textContent;
+        const reselLabel = document.querySelector('#sel-reselect-btn .menu-shortcut').textContent;
+        const scLabel = document.querySelector('#shortcuts-btn .menu-shortcut').textContent;
+        const pickTitle = document.querySelector('[data-tool-group="eyedropper"]').title;
+        const domSynced = undoLabel === 'Ctrl+Z' && reselLabel === 'Ctrl+Shift+D' && scLabel === '?' && pickTitle.includes('(I)');
+
+        // Open Help -> Keyboard Shortcuts dialog and verify rendered registry rows + filter + Esc close
+        document.getElementById('menu-help-btn').click();
+        document.getElementById('shortcuts-btn').click();
+        const backdrop = document.getElementById('shortcuts-backdrop');
+        const opened = backdrop.classList.contains('open');
+        const totalRows = document.querySelectorAll('#shortcuts-body .shortcuts-row').length;
+        const expectedRows = app.hotkeys.listAll().length;
+
+        // Filter search input must narrow rows AND suppress single-key tool hotkeys while typing
+        const filterEl = document.getElementById('shortcuts-filter');
+        app.setTool('brush');
+        filterEl.focus();
+        filterEl.value = 'reselect';
+        filterEl.dispatchEvent(new Event('input', { bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }));
+        const filteredRows = document.querySelectorAll('#shortcuts-body .shortcuts-row').length;
+        const stayedBrushWhileTyping = app.getTool() === 'brush';
+
+        // Escape closes Shortcuts dialog even while filter input is focused
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        const closedOnEsc = !backdrop.classList.contains('open');
+
+        const ok = zeroConflicts && counts.commands >= 32 && conflictDetected && domSynced
+          && opened && totalRows === expectedRows && filteredRows === 1 && stayedBrushWhileTyping && closedOnEsc;
+        check('UI-3C-4', 'Central HotkeyRegistry (0 conflicts, fault-checked detector, DOM sync, Help -> Keyboard Shortcuts dialog)',
+          ok, `cmds=${counts.commands}, conflicts=${counts.conflicts}, faultDetect=${conflictDetected}, domSync=${domSynced}, rows=${totalRows}/${expectedRows}, filter=${filteredRows}, escClose=${closedOnEsc}`);
+      }
     } catch (err) {
       check('ERR', 'Uncaught exception during Stage 3C selftest', false, String(err && (err.stack || err.message || err)));
     }

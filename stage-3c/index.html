@@ -352,6 +352,65 @@
     #about-modal.open { display: block; }
     #about-modal h3 { margin: 0 0 6px; font-size: 13px; }
     #about-modal ul { margin: 4px 0 8px; padding-left: 16px; }
+    #shortcuts-backdrop {
+      position: fixed; inset: 0; background: rgba(10, 14, 20, 0.58);
+      display: none; align-items: center; justify-content: center; z-index: 140; padding: 20px;
+    }
+    #shortcuts-backdrop.open { display: flex; }
+    #shortcuts-modal {
+      width: min(700px, 94vw); max-height: min(82vh, 720px);
+      display: flex; flex-direction: column;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65); overflow: hidden;
+    }
+    .shortcuts-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 14px; border-bottom: 1px solid var(--border); background: #202630;
+    }
+    .shortcuts-header h3 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .shortcuts-badge {
+      font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: rgba(76, 141, 255, 0.18); color: #93c5fd; border: 1px solid rgba(76, 141, 255, 0.4);
+    }
+    .shortcuts-badge.has-conflict {
+      background: rgba(239, 83, 80, 0.22); color: #fca5a5; border-color: var(--danger);
+    }
+    .shortcuts-toolbar {
+      display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+      border-bottom: 1px solid var(--border); background: var(--panel);
+    }
+    #shortcuts-filter {
+      flex: 1; height: 28px; padding: 4px 9px; font: inherit; font-size: 12.5px;
+      color: var(--text); background: #191e26; border: 1px solid var(--border); border-radius: 5px;
+    }
+    #shortcuts-filter:focus { outline: none; border-color: var(--accent); }
+    .shortcuts-body {
+      flex: 1; overflow-y: auto; padding: 10px 14px 14px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px 18px; align-content: start;
+    }
+    .shortcuts-group { display: flex; flex-direction: column; gap: 4px; }
+    .shortcuts-cat-title {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--muted); padding-bottom: 4px; border-bottom: 1px solid var(--border); margin-bottom: 2px;
+    }
+    .shortcuts-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 4px 6px; border-radius: 4px; font-size: 12px;
+    }
+    .shortcuts-row:hover { background: rgba(255, 255, 255, 0.04); }
+    .shortcuts-label { color: var(--text); line-height: 1.3; }
+    .shortcuts-keys { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
+    .kbd-key {
+      display: inline-block; padding: 2px 6px; border-radius: 4px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 600;
+      color: #e2e8f0; background: #181d25; border: 1px solid #485466;
+      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.45); white-space: nowrap;
+    }
+    .shortcuts-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 24px 0; font-size: 12.5px; }
+    .shortcuts-footer {
+      padding: 8px 14px; border-top: 1px solid var(--border); background: #202630;
+      font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
     #selftest-overlay {
       position: fixed; right: 12px; bottom: 32px; max-width: 600px; max-height: 72vh; overflow: auto;
       background: rgba(15, 20, 28, 0.96); color: #f8fafc; font-family: ui-monospace, Consolas, monospace;
@@ -378,15 +437,15 @@
       <div class="menu-bar-item">
         <button id="menu-edit-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Edit</button>
         <div id="menu-edit" class="dropdown-menu menu-dropdown" role="menu" aria-label="Edit menu">
-          <button id="undo-btn" type="button" role="menuitem" disabled><span>Undo</span><span class="menu-shortcut">Ctrl+Z</span></button>
-          <button id="redo-btn" type="button" role="menuitem" disabled><span>Redo</span><span class="menu-shortcut">Ctrl+Shift+Z</span></button>
+          <button id="undo-btn" type="button" role="menuitem" data-cmd="edit.undo" disabled><span>Undo</span><span class="menu-shortcut"></span></button>
+          <button id="redo-btn" type="button" role="menuitem" data-cmd="edit.redo" disabled><span>Redo</span><span class="menu-shortcut"></span></button>
           <div class="menu-sep" role="separator"></div>
-          <button id="edit-cut-btn" type="button" role="menuitem"><span>Cut</span><span class="menu-shortcut">Ctrl+X</span></button>
-          <button id="edit-copy-btn" type="button" role="menuitem"><span>Copy</span><span class="menu-shortcut">Ctrl+C</span></button>
-          <button id="edit-paste-btn" type="button" role="menuitem"><span>Paste as Layer</span><span class="menu-shortcut">Ctrl+V</span></button>
+          <button id="edit-cut-btn" type="button" role="menuitem" data-cmd="edit.cut"><span>Cut</span><span class="menu-shortcut"></span></button>
+          <button id="edit-copy-btn" type="button" role="menuitem" data-cmd="edit.copy"><span>Copy</span><span class="menu-shortcut"></span></button>
+          <button id="edit-paste-btn" type="button" role="menuitem" data-cmd="edit.paste"><span>Paste as Layer</span><span class="menu-shortcut"></span></button>
           <div class="menu-sep" role="separator"></div>
-          <button id="menu-clear-btn" type="button" role="menuitem"><span>Clear Layer / Selection</span><span class="menu-shortcut">Del</span></button>
-          <button id="menu-transform-btn" type="button" role="menuitem"><span>Free Transform</span><span class="menu-shortcut">Ctrl+T</span></button>
+          <button id="menu-clear-btn" type="button" role="menuitem" data-cmd="edit.clear"><span>Clear Layer / Selection</span><span class="menu-shortcut"></span></button>
+          <button id="menu-transform-btn" type="button" role="menuitem" data-cmd="transform.start"><span>Free Transform</span><span class="menu-shortcut"></span></button>
         </div>
       </div>
 
@@ -408,41 +467,43 @@
       <div class="menu-bar-item">
         <button id="select-menu-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Select</button>
         <div id="select-menu" class="dropdown-menu menu-dropdown" role="menu" aria-label="Select menu">
-          <button id="sel-all-btn" type="button" role="menuitem"><span>Select All</span><span class="menu-shortcut">Ctrl+A</span></button>
-          <button id="sel-none-btn" type="button" role="menuitem"><span>Deselect</span><span class="menu-shortcut">Ctrl+D</span></button>
-          <button id="sel-reselect-btn" type="button" role="menuitem" disabled><span>Reselect</span><span class="menu-shortcut">Ctrl+Shift+D</span></button>
-          <button id="sel-invert-btn" type="button" role="menuitem"><span>Invert</span><span class="menu-shortcut">Ctrl+Shift+I</span></button>
+          <button id="sel-all-btn" type="button" role="menuitem" data-cmd="select.all"><span>Select All</span><span class="menu-shortcut"></span></button>
+          <button id="sel-none-btn" type="button" role="menuitem" data-cmd="select.none"><span>Deselect</span><span class="menu-shortcut"></span></button>
+          <button id="sel-reselect-btn" type="button" role="menuitem" data-cmd="select.reselect" disabled><span>Reselect</span><span class="menu-shortcut"></span></button>
+          <button id="sel-invert-btn" type="button" role="menuitem" data-cmd="select.invert"><span>Invert</span><span class="menu-shortcut"></span></button>
           <div class="menu-sep" role="separator"></div>
           <button id="sel-grow-btn" type="button" role="menuitem"><span>Grow (+2 px)</span></button>
           <button id="sel-shrink-btn" type="button" role="menuitem"><span>Shrink (−2 px)</span></button>
           <button id="sel-feather-btn" type="button" role="menuitem"><span>Feather (4 px)</span></button>
           <div class="menu-sep" role="separator"></div>
-          <button id="sel-ants-btn" type="button" role="menuitem"><span id="sel-ants-label">Hide Marching Ants</span><span class="menu-shortcut">Ctrl+H</span></button>
+          <button id="sel-ants-btn" type="button" role="menuitem" data-cmd="select.toggleAnts"><span id="sel-ants-label">Hide Marching Ants</span><span class="menu-shortcut"></span></button>
         </div>
       </div>
 
       <div class="menu-bar-item">
         <button id="menu-view-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">View</button>
         <div id="menu-view" class="dropdown-menu menu-dropdown" role="menu" aria-label="View menu">
-          <button id="menu-fit-btn" type="button" role="menuitem"><span>Fit to Window</span><span class="menu-shortcut">Ctrl+0</span></button>
-          <button id="menu-actual-btn" type="button" role="menuitem"><span>Actual Pixels (100%)</span><span class="menu-shortcut">Ctrl+1</span></button>
-          <button id="menu-zoom-in-btn" type="button" role="menuitem"><span>Zoom In</span><span class="menu-shortcut">Ctrl+=</span></button>
-          <button id="menu-zoom-out-btn" type="button" role="menuitem"><span>Zoom Out</span><span class="menu-shortcut">Ctrl+-</span></button>
+          <button id="menu-fit-btn" type="button" role="menuitem" data-cmd="view.fit"><span>Fit to Window</span><span class="menu-shortcut"></span></button>
+          <button id="menu-actual-btn" type="button" role="menuitem" data-cmd="view.actual"><span>Actual Pixels (100%)</span><span class="menu-shortcut"></span></button>
+          <button id="menu-zoom-in-btn" type="button" role="menuitem" data-cmd="view.zoomIn"><span>Zoom In</span><span class="menu-shortcut"></span></button>
+          <button id="menu-zoom-out-btn" type="button" role="menuitem" data-cmd="view.zoomOut"><span>Zoom Out</span><span class="menu-shortcut"></span></button>
           <div class="menu-sep" role="separator"></div>
-          <button id="menu-rot-ccw-btn" type="button" role="menuitem"><span>Rotate −15°</span><span class="menu-shortcut">4</span></button>
-          <button id="menu-rot-cw-btn" type="button" role="menuitem"><span>Rotate +15°</span><span class="menu-shortcut">6</span></button>
-          <button id="menu-rot-reset-btn" type="button" role="menuitem"><span>Reset Rotation (0°)</span><span class="menu-shortcut">5</span></button>
+          <button id="menu-rot-ccw-btn" type="button" role="menuitem" data-cmd="view.rotateCcw"><span>Rotate −15°</span><span class="menu-shortcut"></span></button>
+          <button id="menu-rot-cw-btn" type="button" role="menuitem" data-cmd="view.rotateCw"><span>Rotate +15°</span><span class="menu-shortcut"></span></button>
+          <button id="menu-rot-reset-btn" type="button" role="menuitem" data-cmd="view.rotateReset"><span>Reset Rotation (0°)</span><span class="menu-shortcut"></span></button>
           <div class="menu-sep" role="separator"></div>
-          <button id="menu-flip-h-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-flip-h-chk"></span>Flip View Horizontally</span><span class="menu-shortcut">M</span></button>
+          <button id="menu-flip-h-btn" type="button" role="menuitem" data-cmd="view.flipH"><span><span class="menu-check" id="menu-flip-h-chk"></span>Flip View Horizontally</span><span class="menu-shortcut"></span></button>
           <button id="menu-flip-v-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-flip-v-chk"></span>Flip View Vertically</span></button>
           <div class="menu-sep" role="separator"></div>
-          <button id="menu-canvas-only-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-canvas-only-chk"></span>Canvas-Only Mode</span><span class="menu-shortcut">Tab</span></button>
+          <button id="menu-canvas-only-btn" type="button" role="menuitem" data-cmd="view.canvasOnly"><span><span class="menu-check" id="menu-canvas-only-chk"></span>Canvas-Only Mode</span><span class="menu-shortcut"></span></button>
         </div>
       </div>
 
       <div class="menu-bar-item">
         <button id="menu-help-btn" class="menu-bar-btn" type="button" role="menuitem" aria-haspopup="true" aria-expanded="false">Help</button>
         <div id="menu-help" class="dropdown-menu menu-dropdown" role="menu" aria-label="Help menu">
+          <button id="shortcuts-btn" type="button" role="menuitem" data-cmd="help.shortcuts"><span>Keyboard Shortcuts…</span><span class="menu-shortcut"></span></button>
+          <div class="menu-sep" role="separator"></div>
           <button id="about-btn" type="button" role="menuitem"><span>Stage 3C Notes &amp; Limitations…</span></button>
         </div>
       </div>
@@ -461,11 +522,11 @@
         <section class="panel-section">
           <div class="panel-header"><h2 class="panel-title">Tools</h2></div>
           <div class="tools-selector" role="toolbar" aria-label="Tools selector">
-            <button type="button" class="tool-sel-btn active" data-tool-group="brush" title="Brush tool (B)"><span class="t-ico">✎</span><span>Brush</span></button>
-            <button type="button" class="tool-sel-btn" data-tool-group="select" title="Selection tools (S)"><span class="t-ico">⬚</span><span>Select</span></button>
-            <button type="button" class="tool-sel-btn" data-tool-group="fill" title="Fill Bucket (G)"><span class="t-ico">🪣</span><span>Fill</span></button>
-            <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" title="Eyedropper (I / Alt)"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 9.2 L16.0 5.0 A2.12 2.12 0 1 1 19.0 8.0 L14.8 11.8 Z" fill="currentColor"/><path d="M10.8 7.8 L16.2 13.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12.5 9.5 L5.5 16.5 L4.5 18.5 L3.5 20.5 L5.5 19.5 L7.5 18.5 L14.5 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Pick</span></button>
-            <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" title="Transform selection or layer (Ctrl+T)"><span class="t-ico">⤢</span><span>Move</span></button>
+            <button type="button" class="tool-sel-btn active" data-tool-group="brush" data-cmd="tool.brush" data-tooltip-base="Brush tool"><span class="t-ico">✎</span><span>Brush</span></button>
+            <button type="button" class="tool-sel-btn" data-tool-group="select" data-cmd="tool.select" data-tooltip-base="Selection tools"><span class="t-ico">⬚</span><span>Select</span></button>
+            <button type="button" class="tool-sel-btn" data-tool-group="fill" data-cmd="tool.fill" data-tooltip-base="Fill Bucket"><span class="t-ico">🪣</span><span>Fill</span></button>
+            <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" data-cmd="tool.eyedropper" data-tooltip-base="Eyedropper"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 9.2 L16.0 5.0 A2.12 2.12 0 1 1 19.0 8.0 L14.8 11.8 Z" fill="currentColor"/><path d="M10.8 7.8 L16.2 13.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12.5 9.5 L5.5 16.5 L4.5 18.5 L3.5 20.5 L5.5 19.5 L7.5 18.5 L14.5 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Pick</span></button>
+            <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" data-cmd="transform.start" data-tooltip-base="Transform selection or layer"><span class="t-ico">⤢</span><span>Move</span></button>
           </div>
         </section>
 
@@ -839,12 +900,29 @@
       </ul>
     </div>
 
+    <div id="shortcuts-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <div id="shortcuts-modal">
+        <div class="shortcuts-header">
+          <h3 id="shortcuts-title">Keyboard Shortcuts <span id="shortcuts-summary" class="shortcuts-badge"></span></h3>
+          <button id="shortcuts-close-btn" type="button" class="panel-btn" aria-label="Close keyboard shortcuts">✕</button>
+        </div>
+        <div class="shortcuts-toolbar">
+          <input id="shortcuts-filter" type="search" placeholder="Filter by action, category, or key (e.g. brush, ctrl+d, rotate)…" aria-label="Filter keyboard shortcuts">
+        </div>
+        <div id="shortcuts-body" class="shortcuts-body"></div>
+        <div class="shortcuts-footer">
+          <span>Read-only view of the live hotkey registry (single source of truth for menus, tooltips, and key dispatch).</span>
+          <span>Remapping planned later</span>
+        </div>
+      </div>
+    </div>
+
     <footer class="status-bar">
       <div id="status-bar" class="status-text" data-testid="status-line">Initializing…</div>
       <div class="status-view-controls" aria-label="View controls">
-        <button id="fit-btn" type="button" title="Fit document (Ctrl+0)">Fit</button>
-        <button id="actual-btn" type="button" title="100% actual device pixels (Ctrl+1)">100%</button>
-        <button id="zoom-out-btn" type="button" title="Zoom out (Ctrl+-)">−</button>
+        <button id="fit-btn" type="button" data-cmd="view.fit" data-tooltip-base="Fit document">Fit</button>
+        <button id="actual-btn" type="button" data-cmd="view.actual" data-tooltip-base="100% actual device pixels">100%</button>
+        <button id="zoom-out-btn" type="button" data-cmd="view.zoomOut" data-tooltip-base="Zoom out">−</button>
         <select id="zoom-select" aria-label="Zoom level">
           <option value="0.25">25%</option>
           <option value="0.33">33%</option>
@@ -857,12 +935,12 @@
           <option value="4">400%</option>
           <option value="8">800%</option>
         </select>
-        <button id="zoom-in-btn" type="button" title="Zoom in (Ctrl+=)">+</button>
+        <button id="zoom-in-btn" type="button" data-cmd="view.zoomIn" data-tooltip-base="Zoom in">+</button>
         <span class="sb-sep"></span>
-        <button id="rot-ccw-btn" type="button" title="Rotate −15° (4)">⟲</button>
+        <button id="rot-ccw-btn" type="button" data-cmd="view.rotateCcw" data-tooltip-base="Rotate −15°">⟲</button>
         <input id="angle-input" type="text" value="0°" aria-label="View rotation angle" title="Type angle in degrees; double-click to reset to 0°">
-        <button id="rot-cw-btn" type="button" title="Rotate +15° (6)">⟳</button>
-        <button id="flip-h-btn" type="button" title="Mirror left to right (M)">⇋</button>
+        <button id="rot-cw-btn" type="button" data-cmd="view.rotateCw" data-tooltip-base="Rotate +15°">⟳</button>
+        <button id="flip-h-btn" type="button" data-cmd="view.flipH" data-tooltip-base="Mirror left to right">⇋</button>
         <button id="flip-v-btn" type="button" title="Mirror top to bottom">⇅</button>
       </div>
     </footer>
@@ -871,6 +949,7 @@
   <div id="selftest-overlay"></div>
 
   <script src="../shared/input/pointer-utils.js"></script>
+  <script src="../shared/input/hotkey-registry.js"></script>
   <script src="../shared/display/display.js"></script>
   <script src="../shared/view/view.js"></script>
   <script src="../shared/replay/strokes-data.js"></script>

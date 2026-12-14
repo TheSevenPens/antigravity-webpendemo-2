@@ -2,6 +2,7 @@
   'use strict';
 
   const U = global.PenKernel.pointerUtils;
+  const HK = global.PenKernel.hotkeys;
   const D = global.PenKernel.display;
   const V = global.PenKernel.view;
   const R = global.PenKernel.replay;
@@ -39,6 +40,13 @@
   const aboutBtn = document.getElementById('about-btn');
   const aboutModal = document.getElementById('about-modal');
   const aboutCloseBtn = document.getElementById('about-close-btn');
+  const shortcutsBtn = document.getElementById('shortcuts-btn');
+  const shortcutsBackdrop = document.getElementById('shortcuts-backdrop');
+  const shortcutsModal = document.getElementById('shortcuts-modal');
+  const shortcutsCloseBtn = document.getElementById('shortcuts-close-btn');
+  const shortcutsSummary = document.getElementById('shortcuts-summary');
+  const shortcutsFilter = document.getElementById('shortcuts-filter');
+  const shortcutsBody = document.getElementById('shortcuts-body');
 
   // Main menu bar DOM
   const menuBarItems = Array.from(document.querySelectorAll('.menu-bar-item'));
@@ -2502,60 +2510,181 @@
   }
   function toggleCanvasOnly() { shell.classList.toggle('canvas-only'); }
 
-  window.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape') {
-      if (openMenuItem || adjMenu.classList.contains('open')) {
-        ev.preventDefault(); closeAllMenus(); return;
+  // ==================== CENTRAL COMMAND & HOTKEY REGISTRY ====================
+  const hotkeys = new HK.HotkeyRegistry();
+
+  function renderShortcutsModal(filterQuery) {
+    const q = String(filterQuery || '').trim().toLowerCase();
+    const counts = hotkeys.getCounts();
+    if (shortcutsSummary) {
+      shortcutsSummary.textContent = `${counts.commands} commands · ${counts.conflicts} conflict${counts.conflicts === 1 ? '' : 's'}`;
+      shortcutsSummary.classList.toggle('has-conflict', counts.conflicts > 0);
+    }
+    if (!shortcutsBody) return;
+    shortcutsBody.textContent = '';
+
+    const groups = hotkeys.listByCategory();
+    let totalShown = 0;
+    for (let gi = 0; gi < groups.length; gi++) {
+      const grp = groups[gi];
+      const matches = grp.items.filter(item => {
+        if (!q) return true;
+        if (grp.category.toLowerCase().includes(q)) return true;
+        if (item.label.toLowerCase().includes(q)) return true;
+        if (item.id.toLowerCase().includes(q)) return true;
+        if (item.description && item.description.toLowerCase().includes(q)) return true;
+        return item.displayShortcuts.some(s => s.toLowerCase().includes(q));
+      });
+      if (matches.length === 0) continue;
+      totalShown += matches.length;
+
+      const sec = document.createElement('div');
+      sec.className = 'shortcuts-group';
+      const title = document.createElement('div');
+      title.className = 'shortcuts-cat-title';
+      title.textContent = grp.category;
+      sec.appendChild(title);
+
+      for (let i = 0; i < matches.length; i++) {
+        const item = matches[i];
+        const row = document.createElement('div');
+        row.className = 'shortcuts-row';
+        row.setAttribute('data-shortcut-id', item.id);
+        const lbl = document.createElement('span');
+        lbl.className = 'shortcuts-label';
+        lbl.textContent = item.label;
+        const keys = document.createElement('span');
+        keys.className = 'shortcuts-keys';
+        for (let k = 0; k < item.displayShortcuts.length; k++) {
+          const kbd = document.createElement('kbd');
+          kbd.className = 'kbd-key';
+          kbd.textContent = item.displayShortcuts[k];
+          keys.appendChild(kbd);
+        }
+        row.appendChild(lbl);
+        row.appendChild(keys);
+        sec.appendChild(row);
       }
-      if (transform.active) { ev.preventDefault(); cancelTransform(); return; }
-      if (polyPoints.length > 0) { ev.preventDefault(); polyPoints.length = 0; polyHoverDoc = null; drawPersistentOverlay(); return; }
-      if (blendMenuPopup.classList.contains('open')) { ev.preventDefault(); cancelBlendMenuPreview(); return; }
-      if (aboutModal.classList.contains('open')) { ev.preventDefault(); aboutModal.classList.remove('open'); return; }
-      if (bsBackdrop.classList.contains('open')) { ev.preventDefault(); closeBrushSettings(); return; }
-      if (dragNodeId !== null) { dragNodeId = null; dragTarget = null; layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside')); return; }
+      shortcutsBody.appendChild(sec);
     }
-    if (ev.key === 'Enter' && transform.active && !isTextFocused()) { ev.preventDefault(); applyTransform(); return; }
-    if (ev.key === 'Tab') { if (isTextFocused()) return; ev.preventDefault(); toggleCanvasOnly(); return; }
-    if (isTextFocused()) return;
-    if (ev.key === 'Alt') { ev.preventDefault(); return; }
-    if (ev.code === 'Space') { ev.preventDefault(); spaceDown = true; viewCanvas.classList.add('panning'); return; }
-    if (ev.ctrlKey || ev.metaKey) {
-      const k = ev.key.toLowerCase();
-      if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); doUndo(); }
-      else if ((k === 'z' && ev.shiftKey) || k === 'y') { ev.preventDefault(); doRedo(); }
-      else if (k === 'a') { ev.preventDefault(); selection.selectAll(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); }
-      else if (k === 'd' && ev.shiftKey) { ev.preventDefault(); if (selection.reselect()) { updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); } }
-      else if (k === 'd') { ev.preventDefault(); selection.selectNone(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); }
-      else if (k === 'i' && ev.shiftKey) { ev.preventDefault(); selection.invert(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); }
-      else if (k === 'h') { ev.preventDefault(); selection.visible = !selection.visible; drawPersistentOverlay(); }
-      else if (k === 't') { ev.preventDefault(); startTransform(); }
-      else if (k === 'x') { ev.preventDefault(); doCut(); }
-      else if (k === 'c') { ev.preventDefault(); doCopy(); }
-      else if (k === 'v') { ev.preventDefault(); doPaste(); }
-      else if (ev.key === '0') { ev.preventDefault(); fitBtn.click(); }
-      else if (ev.key === '1') { ev.preventDefault(); actualBtn.click(); }
-      else if (ev.key === '=' || ev.key === '+') { ev.preventDefault(); zoomInBtn.click(); }
-      else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); zoomOutBtn.click(); }
-      return;
+
+    if (totalShown === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'shortcuts-empty';
+      empty.textContent = `No shortcuts matching "${filterQuery}"`;
+      shortcutsBody.appendChild(empty);
     }
-    if ((ev.key === 'Backspace' || ev.key === 'Delete') && !transform.active) {
-      ev.preventDefault();
-      layerClearBtn.click();
-      return;
-    }
-    if (ev.key === '[' || ev.code === 'BracketLeft') { ev.preventDefault(); stepBrushSize(-1); return; }
-    if (ev.key === ']' || ev.code === 'BracketRight') { ev.preventDefault(); stepBrushSize(1); return; }
-    if (ev.key === 'b' || ev.key === 'B') setTool('brush');
-    else if (ev.key === 's' || ev.key === 'S') setTool('select');
-    else if (ev.key === 'g' || ev.key === 'G') setTool('fill');
-    else if (ev.key === 'i' || ev.key === 'I') setTool('eyedropper');
-    else if (ev.key === '4') rotCcwBtn.click();
-    else if (ev.key === '6') rotCwBtn.click();
-    else if (ev.key === '5') { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); }
-    else if (ev.key === 'm' || ev.key === 'M') flipHBtn.click();
-    else if (ev.key === 'x' || ev.key === 'X') swapColours();
+  }
+
+  function openShortcutsModal() {
+    closeAllMenus();
+    aboutModal.classList.remove('open');
+    if (shortcutsFilter) shortcutsFilter.value = '';
+    renderShortcutsModal('');
+    shortcutsBackdrop.classList.add('open');
+  }
+
+  function closeShortcutsModal() {
+    shortcutsBackdrop.classList.remove('open');
+  }
+
+  if (shortcutsBtn) shortcutsBtn.addEventListener('click', ev => { ev.stopPropagation(); openShortcutsModal(); });
+  if (shortcutsCloseBtn) shortcutsCloseBtn.addEventListener('click', closeShortcutsModal);
+  if (shortcutsBackdrop) shortcutsBackdrop.addEventListener('click', ev => { if (ev.target === shortcutsBackdrop) closeShortcutsModal(); });
+  if (shortcutsFilter) shortcutsFilter.addEventListener('input', () => renderShortcutsModal(shortcutsFilter.value));
+
+  hotkeys.registerAll([
+    // Tools, Brush & Colour
+    { id: 'tool.brush', category: 'Tools & Brush', label: 'Brush tool', shortcut: 'b', run: () => setTool('brush') },
+    { id: 'tool.select', category: 'Tools & Brush', label: 'Select tool (last shape)', shortcut: 's', run: () => setTool('select') },
+    { id: 'tool.fill', category: 'Tools & Brush', label: 'Fill Bucket tool', shortcut: 'g', run: () => setTool('fill') },
+    { id: 'tool.eyedropper', category: 'Tools & Brush', label: 'Eyedropper tool', shortcut: 'i', run: () => setTool('eyedropper') },
+    { id: 'brush.sizeDown', category: 'Tools & Brush', label: 'Decrease brush size', shortcut: '[', run: () => stepBrushSize(-1) },
+    { id: 'brush.sizeUp', category: 'Tools & Brush', label: 'Increase brush size', shortcut: ']', run: () => stepBrushSize(1) },
+    { id: 'colour.swap', category: 'Tools & Brush', label: 'Swap foreground / background', shortcut: 'x', run: () => swapColours() },
+
+    // Edit & Transform
+    { id: 'edit.undo', category: 'Edit & Transform', label: 'Undo', shortcut: 'ctrl+z', run: () => doUndo() },
+    { id: 'edit.redo', category: 'Edit & Transform', label: 'Redo', shortcuts: ['ctrl+shift+z', 'ctrl+y'], run: () => doRedo() },
+    { id: 'edit.cut', category: 'Edit & Transform', label: 'Cut selection', shortcut: 'ctrl+x', run: () => doCut() },
+    { id: 'edit.copy', category: 'Edit & Transform', label: 'Copy selection', shortcut: 'ctrl+c', run: () => doCopy() },
+    { id: 'edit.paste', category: 'Edit & Transform', label: 'Paste as new layer', shortcut: 'ctrl+v', run: () => doPaste() },
+    { id: 'edit.clear', category: 'Edit & Transform', label: 'Clear active layer / selection', shortcuts: ['delete', 'backspace'], when: () => !transform.active, run: () => layerClearBtn.click() },
+    { id: 'transform.start', category: 'Edit & Transform', label: 'Free Transform', shortcut: 'ctrl+t', run: () => startTransform() },
+    { id: 'transform.apply', category: 'Edit & Transform', label: 'Apply active Transform', shortcut: 'enter', when: () => transform.active, run: () => applyTransform() },
+    {
+      id: 'ui.cancel',
+      category: 'Edit & Transform',
+      label: 'Cancel / close active menu, modal, or transform',
+      shortcut: 'escape',
+      allowInTextInput: true,
+      preventDefault: false,
+      run: ev => {
+        if (shortcutsBackdrop.classList.contains('open')) { ev.preventDefault(); closeShortcutsModal(); return true; }
+        if (openMenuItem || adjMenu.classList.contains('open')) { ev.preventDefault(); closeAllMenus(); return true; }
+        if (transform.active) { ev.preventDefault(); cancelTransform(); return true; }
+        if (polyPoints.length > 0) { ev.preventDefault(); polyPoints.length = 0; polyHoverDoc = null; drawPersistentOverlay(); return true; }
+        if (blendMenuPopup.classList.contains('open')) { ev.preventDefault(); cancelBlendMenuPreview(); return true; }
+        if (aboutModal.classList.contains('open')) { ev.preventDefault(); aboutModal.classList.remove('open'); return true; }
+        if (bsBackdrop.classList.contains('open')) { ev.preventDefault(); closeBrushSettings(); return true; }
+        if (dragNodeId !== null) { dragNodeId = null; dragTarget = null; layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside')); return true; }
+        return false;
+      }
+    },
+
+    // Selection
+    { id: 'select.all', category: 'Selection', label: 'Select All', shortcut: 'ctrl+a', run: () => { selection.selectAll(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); } },
+    { id: 'select.none', category: 'Selection', label: 'Deselect', shortcut: 'ctrl+d', run: () => { selection.selectNone(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); } },
+    { id: 'select.reselect', category: 'Selection', label: 'Reselect previous selection', shortcut: 'ctrl+shift+d', run: () => { if (selection.reselect()) { updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); } } },
+    { id: 'select.invert', category: 'Selection', label: 'Invert selection', shortcut: 'ctrl+shift+i', run: () => { selection.invert(); updateSelectMenuState(); drawPersistentOverlay(); updateViewControls(); } },
+    { id: 'select.toggleAnts', category: 'Selection', label: 'Hide / show marching ants', shortcut: 'ctrl+h', run: () => { selection.visible = !selection.visible; drawPersistentOverlay(); } },
+
+    // View & Navigation
+    {
+      id: 'view.pan',
+      category: 'View & Navigation',
+      label: 'Pan canvas (hold + drag)',
+      shortcut: 'space',
+      run: () => { spaceDown = true; viewCanvas.classList.add('panning'); },
+      onKeyUp: () => { spaceDown = false; if (activeMode !== 'pan') viewCanvas.classList.remove('panning'); }
+    },
+    { id: 'view.fit', category: 'View & Navigation', label: 'Fit document to window', shortcut: 'ctrl+0', run: () => fitBtn.click() },
+    { id: 'view.actual', category: 'View & Navigation', label: 'Actual pixels (100%)', shortcut: 'ctrl+1', run: () => actualBtn.click() },
+    { id: 'view.zoomIn', category: 'View & Navigation', label: 'Zoom in', shortcut: 'ctrl+=', run: () => zoomInBtn.click() },
+    { id: 'view.zoomOut', category: 'View & Navigation', label: 'Zoom out', shortcut: 'ctrl+-', run: () => zoomOutBtn.click() },
+    { id: 'view.rotateCcw', category: 'View & Navigation', label: 'Rotate view −15°', shortcut: '4', run: () => rotCcwBtn.click() },
+    { id: 'view.rotateCw', category: 'View & Navigation', label: 'Rotate view +15°', shortcut: '6', run: () => rotCwBtn.click() },
+    { id: 'view.rotateReset', category: 'View & Navigation', label: 'Reset view rotation (0°)', shortcut: '5', run: () => { const c = viewCenter(); view.resetRotationAbout(c.x, c.y); renderViewFull(); updateViewControls(); } },
+    { id: 'view.flipH', category: 'View & Navigation', label: 'Flip view horizontally', shortcut: 'm', run: () => flipHBtn.click() },
+    { id: 'view.canvasOnly', category: 'View & Navigation', label: 'Toggle Canvas-Only mode', shortcut: 'tab', run: () => toggleCanvasOnly() },
+
+    // Help
+    { id: 'help.shortcuts', category: 'Help', label: 'Show Keyboard Shortcuts', shortcut: '?', run: () => { if (shortcutsBackdrop.classList.contains('open')) closeShortcutsModal(); else openShortcutsModal(); } },
+
+    // Pointer-drag modifiers (documented in registry for the Shortcuts view)
+    { id: 'mod.eyedropper', category: 'Pointer Modifiers', label: 'Temporary Eyedropper (on Brush / Fill)', kind: 'modifier', displayShortcuts: ['Alt + Drag'] },
+    { id: 'mod.selAdd', category: 'Pointer Modifiers', label: 'Add to selection / 1:1 Rect & Ellipse', kind: 'modifier', displayShortcuts: ['Shift + Drag'] },
+    { id: 'mod.selSub', category: 'Pointer Modifiers', label: 'Subtract from selection', kind: 'modifier', displayShortcuts: ['Alt + Drag'] },
+    { id: 'mod.selInt', category: 'Pointer Modifiers', label: 'Intersect selection', kind: 'modifier', displayShortcuts: ['Shift+Alt + Drag'] },
+    { id: 'mod.selCenter', category: 'Pointer Modifiers', label: 'Draw Rect / Ellipse from center', kind: 'modifier', displayShortcuts: ['Ctrl + Drag'] },
+    { id: 'mod.transform', category: 'Pointer Modifiers', label: 'Transform: snap 15° / toggle ratio', kind: 'modifier', displayShortcuts: ['Shift + Drag'] },
+    { id: 'mod.layerSolo', category: 'Pointer Modifiers', label: 'Layers: solo / un-solo layer eye', kind: 'modifier', displayShortcuts: ['Shift + Click'] },
+
+    // Widget-local shortcuts
+    { id: 'widget.curve', category: 'Widget Controls', label: 'Dynamics curve (when focused)', kind: 'widget', displayShortcuts: ['↑ / ↓', '← / →', 'Shift+← / →'] },
+    { id: 'widget.layerRename', category: 'Widget Controls', label: 'Layer inline rename', kind: 'widget', displayShortcuts: ['Enter', 'Esc'] }
+  ]);
+
+  hotkeys.syncDomBindings(document);
+  if (hotkeys.getConflicts().length > 0) {
+    console.warn('Hotkey registry conflicts detected:', hotkeys.getConflicts());
+  }
+
+  window.addEventListener('keydown', ev => {
+    if (ev.key === 'Alt' && !isTextFocused()) { ev.preventDefault(); return; }
+    hotkeys.handleKeyDown(ev, { isTextFocused });
   });
-  window.addEventListener('keyup', ev => { if (ev.code === 'Space') { spaceDown = false; if (activeMode !== 'pan') viewCanvas.classList.remove('panning'); } });
+  window.addEventListener('keyup', ev => { hotkeys.handleKeyUp(ev); });
   window.addEventListener('beforeunload', ev => { if (history && history.hasUnsavedChanges) { ev.preventDefault(); ev.returnValue = ''; } });
 
   function replaceDocument(newDoc, newHistory) {
@@ -2594,10 +2723,11 @@
   };
 
   const api = {
-    display, view, engine, brushConfigs, colourState, stabiliserState, symmetryState, transform,
+    display, view, engine, brushConfigs, colourState, stabiliserState, symmetryState, transform, hotkeys,
     viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256,
     curveCanvas, previewCanvas, bsBackdrop, canvasNotice, svCanvas, hueCanvas,
     blendMenuBtn, blendMenuPopup, trClipWarn,
+    openShortcutsModal, closeShortcutsModal,
     getDoc: () => doc,
     getHistory: () => history,
     getSelection: () => selection,

@@ -617,11 +617,11 @@
     return l > 1e-9 ? { x: x / l, y: y / l } : { x: 1, y: 0 };
   }
 
-  function detectCorners(pts, cornerAngleDeg) {
+  function detectCorners(pts, cornerAngleDeg, lookDistOpt) {
     const n = pts.length;
     if (n < 5) return [];
     const cosThresh = Math.cos(((180 - cornerAngleDeg) * Math.PI) / 180); // turn >= 70 deg => interior angle <= 110 deg
-    const lookDist = 4.0;
+    const lookDist = lookDistOpt !== undefined ? lookDistOpt : 4.0;
     const angles = new Float64Array(n);
 
     for (let i = 1; i < n - 1; i++) {
@@ -671,39 +671,64 @@
   function generateBezier(pts, first, last, uPrime, tHat1, tHat2) {
     const nPts = last - first + 1;
     const p0 = pts[first], p3 = pts[last];
-    let c00 = 0, c01 = 0, c11 = 0, x0 = 0, x1 = 0;
-
-    for (let i = 0; i < nPts; i++) {
-      const t = uPrime[i];
-      const u = 1 - t;
-      const b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
-      const a1x = tHat1.x * b1, a1y = tHat1.y * b1;
-      const a2x = tHat2.x * b2, a2y = tHat2.y * b2;
-
-      c00 += a1x * a1x + a1y * a1y;
-      c01 += a1x * a2x + a1y * a2y;
-      c11 += a2x * a2x + a2y * a2y;
-
-      const tmpX = pts[first + i].x - (p0.x * (b0 + b1) + p3.x * (b2 + b3));
-      const tmpY = pts[first + i].y - (p0.y * (b0 + b1) + p3.y * (b2 + b3));
-      x0 += a1x * tmpX + a1y * tmpY;
-      x1 += a2x * tmpX + a2y * tmpY;
-    }
-
-    const detC0C1 = c00 * c11 - c01 * c01;
-    const detC0X = c00 * x1 - c01 * x0;
-    const detXC1 = x0 * c11 - x1 * c01;
-
-    const alphaL = Math.abs(detC0C1) > 1e-12 ? detXC1 / detC0C1 : 0;
-    const alphaR = Math.abs(detC0C1) > 1e-12 ? detC0X / detC0C1 : 0;
-
     const segLen = Math.hypot(p3.x - p0.x, p3.y - p0.y);
-    const eps = 1e-6 * segLen;
-    let aL = alphaL, aR = alphaR;
-    if (aL < eps || aR < eps) {
-      aL = segLen / 3;
-      aR = segLen / 3;
+    let arcLen = 0;
+    for (let i = first + 1; i <= last; i++) {
+      arcLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     }
+    const refLen = Math.max(arcLen, segLen);
+    const fallbackAlpha = segLen / 3;
+
+    // With <= 3 points (at most 1 interior sample), the 2x2 least-squares system
+    // is underdetermined whenever tHat1 and tHat2 are nearly collinear (slow shallow
+    // curves): alphaL and alphaR cancel at the lone interior point while blowing up
+    // to thousands of pixels between samples. Use the chord/3 heuristic directly.
+    let aL = fallbackAlpha, aR = fallbackAlpha;
+    if (nPts >= 4 && refLen > 1e-9) {
+      let c00 = 0, c01 = 0, c11 = 0, x0 = 0, x1 = 0;
+
+      for (let i = 0; i < nPts; i++) {
+        const t = uPrime[i];
+        const u = 1 - t;
+        const b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+        const a1x = tHat1.x * b1, a1y = tHat1.y * b1;
+        const a2x = tHat2.x * b2, a2y = tHat2.y * b2;
+
+        c00 += a1x * a1x + a1y * a1y;
+        c01 += a1x * a2x + a1y * a2y;
+        c11 += a2x * a2x + a2y * a2y;
+
+        const tmpX = pts[first + i].x - (p0.x * (b0 + b1) + p3.x * (b2 + b3));
+        const tmpY = pts[first + i].y - (p0.y * (b0 + b1) + p3.y * (b2 + b3));
+        x0 += a1x * tmpX + a1y * tmpY;
+        x1 += a2x * tmpX + a2y * tmpY;
+      }
+
+      const detC0C1 = c00 * c11 - c01 * c01;
+      // Scale-invariant conditioning check: det / (c00 * c11) = sin^2(angle between
+      // column vectors). Even a straight line with >=4 well-spaced points has ~0.44;
+      // values <= 0.01 indicate near-collinear / clustered-u degeneracy.
+      if (c00 > 1e-12 && c11 > 1e-12 && detC0C1 > 1e-2 * c00 * c11) {
+        const detC0X = c00 * x1 - c01 * x0;
+        const detXC1 = x0 * c11 - x1 * c01;
+        const alphaL = detXC1 / detC0C1;
+        const alphaR = detC0X / detC0C1;
+
+        const eps = 1e-6 * segLen;
+        const maxAlpha = refLen * 0.85;
+        const maxAlphaSum = refLen * 1.3;
+        if (
+          Number.isFinite(alphaL) && Number.isFinite(alphaR) &&
+          alphaL >= eps && alphaR >= eps &&
+          alphaL <= maxAlpha && alphaR <= maxAlpha &&
+          (alphaL + alphaR) <= maxAlphaSum
+        ) {
+          aL = alphaL;
+          aR = alphaR;
+        }
+      }
+    }
+
     return [
       p0.x, p0.y,
       p0.x + tHat1.x * aL, p0.y + tHat1.y * aL,
@@ -749,30 +774,70 @@
     return { maxPosErr, maxPresErr, splitIdx };
   }
 
-  function estimateLeftTangent(pts, first, last) {
-    let idx = first + 1;
-    while (idx < last && Math.hypot(pts[idx].x - pts[first].x, pts[idx].y - pts[first].y) < 1.5) idx++;
-    return vNorm(pts[idx].x - pts[first].x, pts[idx].y - pts[first].y);
+  function estimateLeftTangent(pts, first, last, span) {
+    const targetDist = span !== undefined ? span : 3.5;
+    let sx = 0, sy = 0, count = 0;
+    const p0 = pts[first];
+    for (let idx = first + 1; idx <= last; idx++) {
+      const dx = pts[idx].x - p0.x, dy = pts[idx].y - p0.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 1e-6) {
+        sx += dx; sy += dy; count++;
+        if (d >= targetDist) break;
+      }
+    }
+    if (count > 0 && Math.hypot(sx, sy) > 1e-6) return vNorm(sx, sy);
+    return vNorm(pts[Math.min(last, first + 1)].x - p0.x, pts[Math.min(last, first + 1)].y - p0.y);
   }
 
-  function estimateRightTangent(pts, first, last) {
-    let idx = last - 1;
-    while (idx > first && Math.hypot(pts[idx].x - pts[last].x, pts[idx].y - pts[last].y) < 1.5) idx--;
-    return vNorm(pts[idx].x - pts[last].x, pts[idx].y - pts[last].y);
+  function estimateRightTangent(pts, first, last, span) {
+    const targetDist = span !== undefined ? span : 3.5;
+    let sx = 0, sy = 0, count = 0;
+    const pLast = pts[last];
+    for (let idx = last - 1; idx >= first; idx--) {
+      const dx = pts[idx].x - pLast.x, dy = pts[idx].y - pLast.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 1e-6) {
+        sx += dx; sy += dy; count++;
+        if (d >= targetDist) break;
+      }
+    }
+    if (count > 0 && Math.hypot(sx, sy) > 1e-6) return vNorm(sx, sy);
+    return vNorm(pts[Math.max(first, last - 1)].x - pLast.x, pts[Math.max(first, last - 1)].y - pLast.y);
   }
 
-  function estimateCenterTangent(pts, center, first, last) {
-    const pPrev = pts[Math.max(first, center - 1)];
-    const pNext = pts[Math.min(last, center + 1)];
-    let dx = pPrev.x - pNext.x, dy = pPrev.y - pNext.y;
+  function estimateCenterTangent(pts, center, first, last, span) {
+    const targetDist = span !== undefined ? span : 3.5;
+    const pc = pts[center];
+    let bx = 0, by = 0;
+    for (let idx = center - 1; idx >= first; idx--) {
+      const dx = pts[idx].x - pc.x, dy = pts[idx].y - pc.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 1e-6) {
+        bx += dx; by += dy;
+        if (d >= targetDist) break;
+      }
+    }
+    let fx = 0, fy = 0;
+    for (let idx = center + 1; idx <= last; idx++) {
+      const dx = pc.x - pts[idx].x, dy = pc.y - pts[idx].y;
+      const d = Math.hypot(dx, dy);
+      if (d > 1e-6) {
+        fx += dx; fy += dy;
+        if (d >= targetDist) break;
+      }
+    }
+    const nb = Math.hypot(bx, by) > 1e-6 ? vNorm(bx, by) : { x: 0, y: 0 };
+    const nf = Math.hypot(fx, fy) > 1e-6 ? vNorm(fx, fy) : { x: 0, y: 0 };
+    let dx = nb.x + nf.x, dy = nb.y + nf.y;
     if (Math.hypot(dx, dy) < 1e-6) {
-      dx = pts[center - 1].x - pts[center].x;
-      dy = pts[center - 1].y - pts[center].y;
+      dx = pts[Math.max(first, center - 1)].x - pc.x;
+      dy = pts[Math.max(first, center - 1)].y - pc.y;
     }
     return vNorm(dx, dy); // points backward (right-tangent of left half)
   }
 
-  function fitCubicRecursive(pts, first, last, tHat1, tHat2, posTol, presTol, outSegs, depth) {
+  function fitCubicRecursive(pts, first, last, tHat1, tHat2, posTol, presTol, outSegs, depth, tangentSpan) {
     if (last - first === 1) {
       const p0 = pts[first], p3 = pts[last];
       const dist = Math.hypot(p3.x - p0.x, p3.y - p0.y) / 3;
@@ -797,11 +862,13 @@
       return;
     }
 
-    if (err.maxPosErr < posTol * 6 && err.maxPresErr <= presTol) {
+    if (err.maxPosErr < Math.max(posTol * 20, 24) && err.maxPresErr <= presTol) {
+      let bestBez = bez, bestErr = err;
       for (let iter = 0; iter < 4; iter++) {
         u = reparameterize(pts, first, last, u, bez);
         bez = generateBezier(pts, first, last, u, tHat1, tHat2);
         err = computeMaxErrors(pts, first, last, bez, u, posTol, presTol);
+        if (err.maxPosErr < bestErr.maxPosErr) { bestBez = bez; bestErr = err; }
         if (err.maxPosErr <= posTol && err.maxPresErr <= presTol) {
           outSegs.push({
             bez,
@@ -811,6 +878,8 @@
           return;
         }
       }
+      bez = bestBez;
+      err = bestErr;
     }
 
     if (depth > 24 || err.splitIdx <= first || err.splitIdx >= last) {
@@ -822,9 +891,9 @@
       return;
     }
 
-    const tHatCenter = estimateCenterTangent(pts, err.splitIdx, first, last);
-    fitCubicRecursive(pts, first, err.splitIdx, tHat1, tHatCenter, posTol, presTol, outSegs, depth + 1);
-    fitCubicRecursive(pts, err.splitIdx, last, { x: -tHatCenter.x, y: -tHatCenter.y }, tHat2, posTol, presTol, outSegs, depth + 1);
+    const tHatCenter = estimateCenterTangent(pts, err.splitIdx, first, last, tangentSpan);
+    fitCubicRecursive(pts, first, err.splitIdx, tHat1, tHatCenter, posTol, presTol, outSegs, depth + 1, tangentSpan);
+    fitCubicRecursive(pts, err.splitIdx, last, { x: -tHatCenter.x, y: -tHatCenter.y }, tHat2, posTol, presTol, outSegs, depth + 1, tangentSpan);
   }
 
   // Fit raw pen samples [{ x, y, pressure }] -> VectorStroke (corners kept sharp, pos <= 0.5px, pressure <= 0.05)
@@ -865,19 +934,51 @@
       });
     }
 
-    const corners = detectCorners(pts, cornerAngleDeg);
+    const cornerLookDist = Math.max(4.0, posTol * 6.0);
+    const tangentSpan = Math.max(3.5, posTol * 10.0);
+    const corners = detectCorners(pts, cornerAngleDeg, cornerLookDist);
     const breaks = [0].concat(corners, [pts.length - 1]);
     const cornerSet = new Set(corners);
+
+    // Optional corner- & endpoint-preserving binomial de-staircasing for quantized screen-space input.
+    // Never shifts any point by more than 0.6 * posTol from its raw sample and never alters pressure.
+    const smoothPasses = o.smoothPasses !== undefined ? o.smoothPasses : (posTol > 0.75 ? 2 : 0);
+    let fitPts = pts;
+    if (smoothPasses > 0 && pts.length >= 5) {
+      const maxShift = posTol * 0.6;
+      fitPts = pts.map(p => ({ x: p.x, y: p.y, pressure: p.pressure }));
+      for (let pass = 0; pass < smoothPasses; pass++) {
+        const nextPts = new Array(fitPts.length);
+        nextPts[0] = fitPts[0];
+        nextPts[fitPts.length - 1] = fitPts[fitPts.length - 1];
+        for (let i = 1; i < fitPts.length - 1; i++) {
+          if (cornerSet.has(i)) {
+            nextPts[i] = fitPts[i];
+          } else {
+            let nx = 0.25 * fitPts[i - 1].x + 0.5 * fitPts[i].x + 0.25 * fitPts[i + 1].x;
+            let ny = 0.25 * fitPts[i - 1].y + 0.5 * fitPts[i].y + 0.25 * fitPts[i + 1].y;
+            const sx = nx - pts[i].x, sy = ny - pts[i].y;
+            const sd = Math.hypot(sx, sy);
+            if (sd > maxShift && sd > 1e-9) {
+              nx = pts[i].x + (sx / sd) * maxShift;
+              ny = pts[i].y + (sy / sd) * maxShift;
+            }
+            nextPts[i] = { x: nx, y: ny, pressure: fitPts[i].pressure };
+          }
+        }
+        fitPts = nextPts;
+      }
+    }
 
     const allSegs = [];
     const cornerAtSegBoundary = new Set();
     for (let b = 0; b < breaks.length - 1; b++) {
       const sIdx = breaks[b], eIdx = breaks[b + 1];
       if (eIdx <= sIdx) continue;
-      const tHat1 = estimateLeftTangent(pts, sIdx, eIdx);
-      const tHat2 = estimateRightTangent(pts, sIdx, eIdx);
+      const tHat1 = estimateLeftTangent(fitPts, sIdx, eIdx, tangentSpan);
+      const tHat2 = estimateRightTangent(fitPts, sIdx, eIdx, tangentSpan);
       const segs = [];
-      fitCubicRecursive(pts, sIdx, eIdx, tHat1, tHat2, posTol, presTol, segs, 0);
+      fitCubicRecursive(fitPts, sIdx, eIdx, tHat1, tHat2, posTol, presTol, segs, 0, tangentSpan);
       if (b > 0 && cornerSet.has(sIdx)) cornerAtSegBoundary.add(allSegs.length);
       for (let k = 0; k < segs.length; k++) allSegs.push(segs[k]);
     }

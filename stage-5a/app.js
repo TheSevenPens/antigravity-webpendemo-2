@@ -3642,10 +3642,12 @@
     } else {
       tracks.push(points);
     }
+    const cssStepDoc = (window.devicePixelRatio || 1) / Math.max(0.05, view ? view.zoom : 1);
+    const fitPosTol = cssStepDoc > 1.0 ? Math.max(0.5, 0.85 * cssStepDoc) : 0.5;
     const fitted = [];
     for (let k = 0; k < tracks.length; k++) {
       const st = VB.fitPointsToStroke(tracks[k], {
-        posTol: 0.5,
+        posTol: fitPosTol,
         pressureTol: 0.05,
         cornerAngleDeg: 70,
         brush: cfg,

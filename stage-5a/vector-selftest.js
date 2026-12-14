@@ -861,6 +861,87 @@
         check('PERF-VE-2000', '2000-stroke 4000×3000 vector eraser swipe stays < 16.7 ms median frame', pass,
           `strokes=2000, changed=${sess.anyChanged}, remaining=${vl.strokes.length}, med=${medMs.toFixed(2)}ms, max=${maxMs.toFixed(2)}ms`);
       }
+
+      // ==================== VS6: Slow shallow quantized curve produces zero handle blowups or extraneous lines ====================
+      {
+        const qStep = 2.272; // 1 CSS px at ~44% zoom on 4000x3000 doc
+        const quant = (v) => Math.round(v / qStep) * qStep;
+        const slowPts = [];
+        for (let i = 0; i <= 360; i++) {
+          const u = i / 360;
+          const x = 920 + 720 * u;
+          const y = 1440 + 108 * Math.sin(Math.PI * u); // shallow curve matching real-pen repro
+          const p = 0.08 + 0.48 * Math.min(1, u * 1.3);
+          const qx = quant(x), qy = quant(y);
+          if (slowPts.length === 0 || qx !== slowPts[slowPts.length - 1].x || qy !== slowPts[slowPts.length - 1].y) {
+            slowPts.push({ x: qx, y: qy, pressure: p });
+          }
+        }
+
+        function inspectStrokeSanity(stroke, rawPts) {
+          let inMinX = Infinity, inMinY = Infinity, inMaxX = -Infinity, inMaxY = -Infinity, polyLen = 0;
+          for (let i = 0; i < rawPts.length; i++) {
+            const pt = rawPts[i];
+            if (pt.x < inMinX) inMinX = pt.x;
+            if (pt.y < inMinY) inMinY = pt.y;
+            if (pt.x > inMaxX) inMaxX = pt.x;
+            if (pt.y > inMaxY) inMaxY = pt.y;
+            if (i > 0) polyLen += Math.hypot(pt.x - rawPts[i - 1].x, pt.y - rawPts[i - 1].y);
+          }
+          let maxRatio = 0, maxOvershoot = 0;
+          const segCount = VB.getSegmentCount(stroke);
+          for (let i = 0; i < segCount; i++) {
+            const sc = VB.getSegmentCoords(stroke, i);
+            const ch = Math.hypot(sc.p3x - sc.p0x, sc.p3y - sc.p0y);
+            const oL = Math.hypot(sc.p1x - sc.p0x, sc.p1y - sc.p0y);
+            const iL = Math.hypot(sc.p2x - sc.p3x, sc.p2y - sc.p3y);
+            if (ch > 0.05) maxRatio = Math.max(maxRatio, Math.max(oL, iL) / ch);
+            for (let k = 0; k <= 20; k++) {
+              const pt = VB.evalCubicPoint(sc.p0x, sc.p0y, sc.p1x, sc.p1y, sc.p2x, sc.p2y, sc.p3x, sc.p3y, k / 20);
+              const ox = Math.max(0, inMinX - pt.x, pt.x - inMaxX);
+              const oy = Math.max(0, inMinY - pt.y, pt.y - inMaxY);
+              maxOvershoot = Math.max(maxOvershoot, Math.hypot(ox, oy));
+            }
+          }
+          return {
+            anchors: stroke.anchors.length,
+            maxRatio,
+            maxOvershoot,
+            lenRatio: polyLen > 1 ? stroke.endD / polyLen : 1
+          };
+        }
+
+        // 1. Strict posTol=0.5 on staircase-quantized slow shallow curve (the exact trigger of the 52,000px handle explosion)
+        const fitStrict = VB.fitPointsToStroke(slowPts, { posTol: 0.5, pressureTol: 0.05, cornerAngleDeg: 70, brush: baseBrush, seed: 601 });
+        const sStrict = inspectStrokeSanity(fitStrict, slowPts);
+
+        // 2. Zoom-aware posTol = 0.85 * qStep (~0.85 CSS px at 44% zoom, clearing 2D grid diagonal 0.707*qStep): compact, smooth anchors with zero explosion
+        const fitZoomed = VB.fitPointsToStroke(slowPts, { posTol: 0.85 * qStep, pressureTol: 0.05, cornerAngleDeg: 70, brush: baseBrush, seed: 602 });
+        const sZoomed = inspectStrokeSanity(fitZoomed, slowPts);
+
+        // 3. Pathological 3-point & 4-point nearly-collinear shelves (reproducing detC0C1 ~ 0 directly)
+        const shelf3 = [
+          { x: 1166.605, y: 1539.750, pressure: 0.487 },
+          { x: 1168.877, y: 1539.750, pressure: 0.488 },
+          { x: 1173.421, y: 1539.750, pressure: 0.490 }
+        ];
+        const shelf4 = [
+          { x: 1350.0, y: 991.5, pressure: 0.719 },
+          { x: 1362.5, y: 962.6, pressure: 0.715 },
+          { x: 1363.0, y: 961.4, pressure: 0.714 },
+          { x: 1375.5, y: 932.8, pressure: 0.710 }
+        ];
+        const s3 = inspectStrokeSanity(VB.fitPointsToStroke(shelf3, { posTol: 0.5, pressureTol: 0.05, brush: baseBrush, seed: 603 }), shelf3);
+        const s4 = inspectStrokeSanity(VB.fitPointsToStroke(shelf4, { posTol: 0.5, pressureTol: 0.05, brush: baseBrush, seed: 604 }), shelf4);
+
+        const pass = sStrict.maxRatio <= 1.2 && sStrict.maxOvershoot <= 3.0 && sStrict.lenRatio <= 1.15
+          && sZoomed.maxRatio <= 1.2 && sZoomed.maxOvershoot <= 3.0 && sZoomed.lenRatio <= 1.1 && sZoomed.anchors <= 24
+          && s3.maxRatio <= 1.2 && s3.maxOvershoot <= 1.0
+          && s4.maxRatio <= 1.2 && s4.maxOvershoot <= 1.0;
+
+        check('VS6', 'Slow shallow quantized curves stay bounded (no handle blowups / extraneous lines)', pass,
+          `pts=${slowPts.length} | strict: anchors=${sStrict.anchors}, maxH/C=${sStrict.maxRatio.toFixed(2)}, overshoot=${sStrict.maxOvershoot.toFixed(2)}px, lenRatio=${sStrict.lenRatio.toFixed(3)} | zoomed: anchors=${sZoomed.anchors}, maxH/C=${sZoomed.maxRatio.toFixed(2)}, overshoot=${sZoomed.maxOvershoot.toFixed(2)}px | shelf3=${s3.maxRatio.toFixed(2)}, shelf4=${s4.maxRatio.toFixed(2)}`);
+      }
     }
 
     const passed = results.filter(r => r.pass).length;

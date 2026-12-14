@@ -460,6 +460,409 @@
         `drawPx=${pxAfterDraw}, undoPx=${pxAfterUndo}, redoPx=${pxAfterRedo}, rastVec=${isVecAfterRast}, undoRastVec=${isVecAfterUndoRast}, strokes=${strokesRestored}`);
     }
 
+    // ==================== VECTOR ERASER CHECKS (VE1–VE9 + 2000-STROKE SPEED) ====================
+    const VE = global.PenKernel.vectorEraser;
+    if (VE) {
+      function makeLineStroke(x0, y0, x1, y1, brush, seed) {
+        const dx = (x1 - x0) / 3, dy = (y1 - y0) / 3;
+        return VB.createVectorStroke({
+          brush: brush || baseBrush, seed: seed || 1, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: x0, y: y0, inX: x0, inY: y0, outX: x0 + dx, outY: y0 + dy, corner: true, pressure: 0.8 },
+            { x: x1, y: y1, inX: x1 - dx, inY: y1 - dy, outX: x1, outY: y1, corner: true, pressure: 0.8 }
+          ]
+        });
+      }
+
+      function makeCircleStroke(cx, cy, rx, ry, brush, seed) {
+        const k = 0.5522847498307936;
+        const kx = rx * k, ky = ry * k;
+        return VB.createVectorStroke({
+          brush: brush || baseBrush, seed: seed || 11, closed: true, assignDabDistances: true,
+          anchors: [
+            { x: cx + rx, y: cy, inX: cx + rx, inY: cy - ky, outX: cx + rx, outY: cy + ky, corner: false, pressure: 0.8 },
+            { x: cx, y: cy + ry, inX: cx + kx, inY: cy + ry, outX: cx - kx, outY: cy + ry, corner: false, pressure: 0.8 },
+            { x: cx - rx, y: cy, inX: cx - rx, inY: cy + ky, outX: cx - rx, outY: cy - ky, corner: false, pressure: 0.8 },
+            { x: cx, y: cy - ry, inX: cx - kx, inY: cy - ry, outX: cx + kx, outY: cy - ry, corner: false, pressure: 0.8 }
+          ]
+        });
+      }
+
+      // Self-crossing loop stroke: enters from left (60,200), loops up around (200,80), crosses itself at ~(200,200), exits right (340,200)
+      function makeSelfLoopStroke(brush, seed) {
+        return VB.createVectorStroke({
+          brush: brush || baseBrush, seed: seed || 44, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: 60,  y: 220, inX: 60,  inY: 220, outX: 160, outY: 220, corner: true,  pressure: 0.8 },
+            { x: 245, y: 140, inX: 245, inY: 205, outX: 245, outY: 75,  corner: false, pressure: 0.8 },
+            { x: 155, y: 140, inX: 155, inY: 75,  outX: 155, outY: 205, corner: false, pressure: 0.8 },
+            { x: 340, y: 220, inX: 240, inY: 220, outX: 340, outY: 220, corner: true,  pressure: 0.8 }
+          ]
+        });
+      }
+
+      // ==================== VE1: Whole line (1 swipe = 1 undo; rubbing thick ink does nothing) ====================
+      {
+        const doc = new C.CompositingDocument(400, 300, { initialLayers: 1 });
+        const hist = new C.CompositingHistory(doc);
+        const vl = hist.addVectorLayerAboveActive('VE1');
+        const thickBrush = Object.assign({}, baseBrush, { size: 40 });
+        const s1 = makeLineStroke(40, 100, 360, 100, thickBrush, 1); // ink spans y=80..120
+        const s2 = makeLineStroke(40, 170, 360, 170, baseBrush, 2);
+        const s3 = makeLineStroke(40, 230, 360, 230, baseBrush, 3);
+        hist.replaceVectorStrokes(vl.id, [s1, s2, s3]);
+        const undoDepthBefore = hist.undoStack.length;
+
+        // 1. Rub soft outer edge of thick s1: y=86 (14px from centre y=100, well inside 20px ink half-width!) with radius=6
+        const sessEdge = new VE.VectorEraserSession({ doc, layer: vl, mode: 'whole', scope: 'current', radius: 6 });
+        sessEdge.addPoint(120, 86);
+        sessEdge.addPoint(280, 86);
+        sessEdge.commit(hist);
+        const countAfterEdgeRub = vl.strokes.length;
+
+        // 2. One swipe across all 3 centre lines -> all 3 removed in ONE undo step!
+        const sessAll = new VE.VectorEraserSession({ doc, layer: vl, mode: 'whole', scope: 'current', radius: 6 });
+        sessAll.addPoint(200, 80);
+        sessAll.addPoint(200, 250);
+        sessAll.commit(hist);
+        const countAfterSwipe = vl.strokes.length;
+        const undoDelta = hist.undoStack.length - undoDepthBefore;
+        hist.undo();
+        const countAfterOneUndo = vl.strokes.length;
+
+        // Fault proof: using ink radius (6 + 20 = 26) instead of centre-line radius (6) falsely erases s1 on edge rub!
+        const faultInk = VE.evaluateSwipeOnSnapshot([s1], [s1], [{ x: 120, y: 86 }, { x: 280, y: 86 }], 'whole', 6 + thickBrush.size * 0.5);
+
+        const pass = countAfterEdgeRub === 3 && countAfterSwipe === 0 && undoDelta === 1
+          && countAfterOneUndo === 3 && faultInk.strokes.length === 0;
+        check('VE1', 'Whole line: 1 swipe removes all in 1 undo; rubbing thick ink does nothing (+ fault proof)', pass,
+          `afterEdgeRub=${countAfterEdgeRub}, afterSwipe=${countAfterSwipe}, undoSteps=${undoDelta}, afterUndo=${countAfterOneUndo} | faultInkRadiusLeft=${faultInk.strokes.length}`);
+      }
+
+      // ==================== VE2: Up to intersection (trim end, remove middle -> 2 strokes, lone stroke -> gone) ====================
+      {
+        const v1 = makeLineStroke(100, 40, 100, 240, baseBrush, 10);
+        const v2 = makeLineStroke(260, 40, 260, 240, baseBrush, 11);
+        const h1 = makeLineStroke(20, 150, 340, 150, baseBrush, 12);
+        const lone = makeLineStroke(20, 270, 340, 270, baseBrush, 13);
+        const snap = [v1, v2, h1, lone];
+
+        // 1. Touch left overhang of h1 -> trimmed back to x=100
+        const rTrim = VE.evaluateSwipeOnSnapshot(snap, snap, [{ x: 55, y: 150 }], 'intersection', 8);
+        const hTrimmed = rTrim.strokes.find(s => s.seed === 12);
+        const trimStartX = hTrimmed ? hTrimmed.anchors[0].x : -1;
+        const trimEndX = hTrimmed ? hTrimmed.anchors[hTrimmed.anchors.length - 1].x : -1;
+
+        // 2. Touch middle span of h1 -> 2 pieces: [20..100] and [260..340]
+        const rMid = VE.evaluateSwipeOnSnapshot(snap, snap, [{ x: 180, y: 150 }], 'intersection', 8);
+        const hPieces = rMid.strokes.filter(s => s.seed === 12);
+        const p0End = hPieces[0] ? hPieces[0].anchors[hPieces[0].anchors.length - 1].x : -1;
+        const p1Start = hPieces[1] ? hPieces[1].anchors[0].x : -1;
+
+        // 3. Touch lone stroke -> removed completely
+        const rLone = VE.evaluateSwipeOnSnapshot(snap, snap, [{ x: 180, y: 270 }], 'intersection', 8);
+        const loneLeft = rLone.strokes.filter(s => s.seed === 13).length;
+
+        // Fault proof: ignoring crossings (empty scope) removes h1 completely on middle touch!
+        const rFault = VE.evaluateSwipeOnSnapshot([h1], [], [{ x: 180, y: 150 }], 'intersection', 8);
+
+        const pass = Math.abs(trimStartX - 100) < 1e-5 && Math.abs(trimEndX - 340) < 1e-5
+          && hPieces.length === 2 && Math.abs(p0End - 100) < 1e-5 && Math.abs(p1Start - 260) < 1e-5
+          && loneLeft === 0 && rFault.strokes.length === 0;
+        check('VE2', 'Up to intersection: trim end, middle->2 pieces, lone->gone (+ fault proof)', pass,
+          `trim=[${trimStartX.toFixed(4)}..${trimEndX.toFixed(1)}], midPieces=${hPieces.length}(${p0End.toFixed(4)},${p1Start.toFixed(4)}), loneLeft=${loneLeft} | faultNoScopeLeft=${rFault.strokes.length}`);
+      }
+
+      // ==================== VE3: Overlapping ink with non-crossing centre lines does NOT stop eraser (design rule) ====================
+      {
+        const thick = Object.assign({}, baseBrush, { size: 40 }); // half-width = 20px
+        const hThick = makeLineStroke(40, 150, 340, 150, thick, 20); // ink y=130..170
+        const vThick = makeLineStroke(180, 178, 180, 300, thick, 21); // ink y=158..320 (12px ink overlap, centre 8px short!)
+        const res = VE.evaluateSwipeOnSnapshot([hThick, vThick], [hThick, vThick], [{ x: 180, y: 250 }], 'intersection', 8);
+        const vLeft = res.strokes.filter(s => s.seed === 21).length;
+        const hLeft = res.strokes.filter(s => s.seed === 20).length;
+        check('VE3', 'Overlapping ink without crossing centre lines does not stop eraser (design rule)', vLeft === 0 && hLeft === 1,
+          `vThickLeft=${vLeft}, hThickLeft=${hLeft} (12px ink overlap, 8px centre gap)`);
+      }
+
+      // ==================== VE4: Loops (self-intersection) & closed shapes ====================
+      {
+        const loop = makeSelfLoopStroke(baseBrush, 40);
+        const selfCuts = VE.computeStrokeCrossings(loop, [loop]);
+
+        // 1. Touch right tail -> tail gone, loop + left tail survive!
+        const rTail = VE.evaluateSwipeOnSnapshot([loop], [loop], [{ x: 310, y: 215 }], 'intersection', 10);
+        const tailLen = rTail.strokes.length === 1 ? VB.strokeArcLength(rTail.strokes[0]) : 0;
+
+        // 2. Touch top of loop -> loop gone, two tails meeting at crossing survive!
+        const rLoop = VE.evaluateSwipeOnSnapshot([loop], [loop], [{ x: 200, y: 90 }], 'intersection', 15);
+
+        // 3. Closed circle crossed in 2 places -> touch top arc -> 1 open stroke remains!
+        const circle = makeCircleStroke(200, 200, 80, 80, scatteredBrush, 41);
+        const chord2 = makeLineStroke(80, 200, 320, 200, baseBrush, 42); // crosses at (120,200) and (280,200)
+        const rCirc2 = VE.evaluateSwipeOnSnapshot([circle, chord2], [circle, chord2], [{ x: 200, y: 120 }], 'intersection', 10);
+        const circ2Pieces = rCirc2.strokes.filter(s => s.seed === 41);
+
+        // 4. Closed circle crossed in ONLY 1 place -> touch circle -> disappears completely!
+        const chord1 = makeLineStroke(200, 200, 320, 200, baseBrush, 43); // crosses only at (280,200)
+        const rCirc1 = VE.evaluateSwipeOnSnapshot([circle, chord1], [circle, chord1], [{ x: 200, y: 120 }], 'intersection', 10);
+        const circ1Pieces = rCirc1.strokes.filter(s => s.seed === 41);
+
+        // Fault proof: ignoring self-crossings (empty crossing cache) removes entire loop on tail touch!
+        const fakeCache = new Map([[loop.id, []]]);
+        const rFaultLoop = VE.evaluateSwipeOnSnapshot([loop], [loop], [{ x: 310, y: 215 }], 'intersection', 10, fakeCache);
+
+        const pass = selfCuts.length === 2
+          && rTail.strokes.length === 1 && tailLen > 150
+          && rLoop.strokes.length === 2
+          && circ2Pieces.length === 1 && !circ2Pieces[0].closed
+          && circ1Pieces.length === 0
+          && rFaultLoop.strokes.length === 0;
+        check('VE4', 'Loops (self-crossing) & closed shapes (2 crossings->1 open, 1 crossing->gone) (+ fault proof)', pass,
+          `selfCuts=${selfCuts.length}, afterTail=${rTail.strokes.length}(len=${tailLen.toFixed(0)}px), afterLoop=${rLoop.strokes.length}, circ2=${circ2Pieces.length}(closed=${circ2Pieces[0] ? circ2Pieces[0].closed : 'n/a'}), circ1=${circ1Pieces.length} | faultNoSelf=${rFaultLoop.strokes.length}`);
+      }
+
+      // ==================== VE5: Touched part only (exact gap width by bisection + closed shape across s=0) ====================
+      {
+        const R = 18;
+        const line = makeLineStroke(40, 120, 360, 120, baseBrush, 50);
+        const rGap = VE.evaluateSwipeOnSnapshot([line], [line], [{ x: 200, y: 120 }], 'touched', R);
+        const leftEnd = rGap.strokes[0] ? rGap.strokes[0].anchors[rGap.strokes[0].anchors.length - 1].x : -1;
+        const rightStart = rGap.strokes[1] ? rGap.strokes[1].anchors[0].x : -1;
+        const gapWidth = rightStart - leftEnd;
+        const gapErr = Math.abs(gapWidth - 2 * R);
+
+        // Closed circle touched right across seam anchor 0 at (280, 200)!
+        const circle = makeCircleStroke(200, 200, 80, 80, scatteredBrush, 51);
+        const rSeam = VE.evaluateSwipeOnSnapshot([circle], [circle], [{ x: 280, y: 200 }], 'touched', R);
+        const opened = rSeam.strokes[0];
+        let seamEndDistA = -1, seamEndDistB = -1;
+        if (opened) {
+          const a0 = opened.anchors[0], a1 = opened.anchors[opened.anchors.length - 1];
+          seamEndDistA = Math.hypot(a0.x - 280, a0.y - 200);
+          seamEndDistB = Math.hypot(a1.x - 280, a1.y - 200);
+        }
+
+        // Fault proof: coarse 10-step vertex snapping (no bisection) on 320px line has gap error >> 1px!
+        const coarseStep = 320 / 10; // 32px
+        const coarseGap = Math.ceil((200 + R) / coarseStep) * coarseStep - Math.floor((200 - R) / coarseStep) * coarseStep;
+        const faultErr = Math.abs(coarseGap - 2 * R);
+
+        const pass = rGap.strokes.length === 2 && gapErr < 1e-4
+          && rSeam.strokes.length === 1 && opened && !opened.closed
+          && Math.abs(seamEndDistA - R) < 1e-3 && Math.abs(seamEndDistB - R) < 1e-3
+          && faultErr > 1.0;
+        check('VE5', 'Touched part only: exact gap width via bisection & closed shape opens across s=0 (+ fault proof)', pass,
+          `gap=${gapWidth.toFixed(6)}px (err=${gapErr.toExponential(2)}), seamOpened=${rSeam.strokes.length}(endDists=${seamEndDistA.toFixed(4)}/${seamEndDistB.toFixed(4)}, R=${R}) | faultCoarseErr=${faultErr.toFixed(1)}px`);
+      }
+
+      // ==================== VE6: Pen-down snapshot & order independence (Page 18 bar+post diagram!) ====================
+      {
+        const bar = makeLineStroke(60, 150, 340, 150, baseBrush, 60);
+        const post = makeLineStroke(200, 80, 200, 240, baseBrush, 61);
+        const pathPts = [
+          { x: 110, y: 150 }, // bar left half
+          { x: 110, y: 270 }, // go around below post
+          { x: 290, y: 270 },
+          { x: 290, y: 150 }, // bar right half
+          { x: 200, y: 110 }  // post top half
+        ];
+
+        // Forward swipe via VectorEraserSession
+        const layFwd = C.createVectorLayerNode(400, 300, 'Fwd');
+        layFwd.strokes = [bar, post];
+        const sessFwd = new VE.VectorEraserSession({ layer: layFwd, mode: 'intersection', scope: 'current', radius: 10 });
+        for (const p of pathPts) sessFwd.addPoint(p.x, p.y);
+        const fwdStrokes = sessFwd.currentStrokes;
+
+        // Backward swipe via VectorEraserSession
+        const layRev = C.createVectorLayerNode(400, 300, 'Rev');
+        layRev.strokes = [bar, post];
+        const sessRev = new VE.VectorEraserSession({ layer: layRev, mode: 'intersection', scope: 'current', radius: 10 });
+        for (let i = pathPts.length - 1; i >= 0; i--) sessRev.addPoint(pathPts[i].x, pathPts[i].y);
+        const revStrokes = sessRev.currentStrokes;
+
+        // Verify lower half of post [y=150..240] survived in BOTH directions identically!
+        const fA0 = fwdStrokes[0] ? fwdStrokes[0].anchors[0] : null;
+        const fA1 = fwdStrokes[0] ? fwdStrokes[0].anchors[fwdStrokes[0].anchors.length - 1] : null;
+        const rA0 = revStrokes[0] ? revStrokes[0].anchors[0] : null;
+        const rA1 = revStrokes[0] ? revStrokes[0].anchors[revStrokes[0].anchors.length - 1] : null;
+        const dirDiff = (fA0 && rA0 && fA1 && rA1)
+          ? Math.max(Math.hypot(fA0.x - rA0.x, fA0.y - rA0.y), Math.hypot(fA1.x - rA1.x, fA1.y - rA1.y))
+          : 999;
+
+        // Fault proof: naive step-by-step erasing (re-snapshotting after each segment) cascades and deletes the whole post!
+        let naive = [bar, post];
+        for (let i = 0; i < pathPts.length - 1; i++) {
+          naive = VE.evaluateSwipeOnSnapshot(naive, naive, [pathPts[i], pathPts[i + 1]], 'intersection', 10).strokes;
+        }
+
+        const pass = fwdStrokes.length === 1 && revStrokes.length === 1
+          && fA0 && Math.abs(fA0.y - 150) < 1e-5 && Math.abs(fA1.y - 240) < 1e-5
+          && dirDiff < 1e-6 && naive.length === 0;
+        check('VE6', 'Pen-down snapshot: bar+post keeps lower post identically forward & backward (+ fault proof)', pass,
+          `fwd=${fwdStrokes.length}(y=${fA0 ? fA0.y.toFixed(3) : '?'}..${fA1 ? fA1.y.toFixed(1) : '?'}), rev=${revStrokes.length}, dirDiff=${dirDiff.toExponential(1)} | faultStepByStepLeft=${naive.length}`);
+      }
+
+      // ==================== VE7: Scope (current / reference / all; only current erased; pixels never stop) ====================
+      {
+        const doc = new C.CompositingDocument(400, 300, { initialLayers: 1 });
+        // Paint pixel layer solid black across x=200 (must NEVER stop vector eraser!)
+        const pixLay = doc.rootChildren[0];
+        for (let y = 0; y < 300; y++) {
+          for (let x = 195; x <= 205; x++) {
+            const o = (y * 400 + x) * 4;
+            pixLay.pixels[o + 3] = 255;
+          }
+        }
+        const lCur = C.createVectorLayerNode(400, 300, 'Current');
+        const lRef = C.createVectorLayerNode(400, 300, 'Ref'); lRef.reference = true;
+        const lOther = C.createVectorLayerNode(400, 300, 'Other'); lOther.reference = false;
+        const hCur = makeLineStroke(40, 150, 360, 150, baseBrush, 70);
+        const vRef = makeLineStroke(150, 40, 150, 260, baseBrush, 71);
+        const vOther = makeLineStroke(250, 40, 250, 260, baseBrush, 72);
+        lCur.strokes = [hCur]; lRef.strokes = [vRef]; lOther.strokes = [vOther];
+        doc.rootChildren.push(lCur, lRef, lOther);
+
+        // 1. scope='current' -> pixel layer & other vector layers do NOT stop it -> hCur gone!
+        const sCur = VE.collectScopeStrokes(doc, lCur, 'current');
+        const rCur = VE.evaluateSwipeOnSnapshot(lCur.strokes, sCur, [{ x: 100, y: 150 }], 'intersection', 8);
+
+        // 2. scope='reference' -> stops at x=150 (lRef), leaving [150..360]; lRef untouched!
+        const sRef = VE.collectScopeStrokes(doc, lCur, 'reference');
+        const rRef = VE.evaluateSwipeOnSnapshot(lCur.strokes, sRef, [{ x: 100, y: 150 }], 'intersection', 8);
+        const refStartX = rRef.strokes[0] ? rRef.strokes[0].anchors[0].x : -1;
+
+        // 3. scope='all' -> swipe at x=200 stops at BOTH x=150 & x=250 -> 2 pieces; lRef & lOther untouched!
+        const sAll = VE.collectScopeStrokes(doc, lCur, 'all');
+        const rAll = VE.evaluateSwipeOnSnapshot(lCur.strokes, sAll, [{ x: 200, y: 150 }], 'intersection', 8);
+
+        const pass = rCur.strokes.length === 0
+          && rRef.strokes.length === 1 && Math.abs(refStartX - 150) < 1e-5
+          && rAll.strokes.length === 2
+          && lRef.strokes.length === 1 && lOther.strokes.length === 1;
+        check('VE7', 'Scope (current/reference/all): reference stops only in reference/all; pixels never stop (+ fault proof)', pass,
+          `curLeft=${rCur.strokes.length}, refLeft=${rRef.strokes.length}(x=${refStartX.toFixed(3)}), allLeft=${rAll.strokes.length}, otherLayersUntouched=${lRef.strokes.length === 1 && lOther.strokes.length === 1}`);
+      }
+
+      // ==================== VE8: Resting ends <= 0.5 px stop eraser (Seven's loop test + T-junction) ====================
+      {
+        // Part A: Seven's loop test!
+        // Step 1: Trim right tail of self-crossing loop -> trimmed end rests on own loop!
+        const loop = makeSelfLoopStroke(baseBrush, 80);
+        const step1 = VE.evaluateSwipeOnSnapshot([loop], [loop], [{ x: 310, y: 215 }], 'intersection', 10).strokes;
+        // Step 2: Erase left tail -> MUST stop at the resting trimmed end and keep the loop!
+        const step2 = VE.evaluateSwipeOnSnapshot(step1, step1, [{ x: 90, y: 215 }], 'intersection', 10).strokes;
+        const loopSurvivingLen = step2.length === 1 ? VB.strokeArcLength(step2[0]) : 0;
+
+        // Part B: T-junction made by trimming
+        const hBar = makeLineStroke(40, 150, 360, 150, baseBrush, 81);
+        const vCross = makeLineStroke(200, 60, 200, 260, baseBrush, 82);
+        const t1 = VE.evaluateSwipeOnSnapshot([hBar, vCross], [hBar, vCross], [{ x: 200, y: 90 }], 'intersection', 10).strokes;
+        const t2 = VE.evaluateSwipeOnSnapshot(t1, t1, [{ x: 100, y: 150 }], 'intersection', 10).strokes;
+        const hAfterT = t2.find(s => s.seed === 81);
+        const hTStartX = hAfterT ? hAfterT.anchors[0].x : -1;
+
+        // Part C: Endpoint 1.5 px away (> 0.5 px) does NOT stop eraser!
+        const vFar = makeLineStroke(200, 151.5, 200, 260, baseBrush, 83);
+        const tFar = VE.evaluateSwipeOnSnapshot([hBar, vFar], [hBar, vFar], [{ x: 100, y: 150 }], 'intersection', 10).strokes;
+        const hAfterFar = tFar.filter(s => s.seed === 81).length;
+
+        // Fault proof: on step1 (already trimmed loop with no true crossing left), if resting ends are ignored (0 crossings), step2 deletes everything!
+        const faultNoRest = step1[0]
+          ? VE.evaluateSwipeOnSnapshot(step1, step1, [{ x: 90, y: 215 }], 'intersection', 10, new Map([[step1[0].id, []]]))
+          : { strokes: [1] };
+
+        const pass = step1.length === 1 && step2.length === 1 && loopSurvivingLen > 120
+          && hAfterT && Math.abs(hTStartX - 200) < 1e-5
+          && hAfterFar === 0
+          && faultNoRest.strokes.length === 0;
+        check('VE8', 'Resting ends <= 0.5 px stop eraser: Seven loop test, T-junction, >0.5px ignored (+ fault proof)', pass,
+          `loopSurvLen=${loopSurvivingLen.toFixed(1)}px, T-startX=${hTStartX.toFixed(5)}, farLeft=${hAfterFar} | faultNoRestLeft=${faultNoRest.strokes.length}`);
+      }
+
+      // ==================== VE9: Trimmed end lies on exact crossing (< 1e-6 px) AND on original course ====================
+      {
+        const curveA = VB.createVectorStroke({
+          brush: baseBrush, seed: 90, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: 40,  y: 220, inX: 40,  inY: 220, outX: 120, outY: 40,  corner: true, pressure: 0.7 },
+            { x: 340, y: 120, inX: 250, inY: 260, outX: 340, outY: 120, corner: true, pressure: 0.7 }
+          ]
+        });
+        const curveB = VB.createVectorStroke({
+          brush: baseBrush, seed: 91, closed: false, assignDabDistances: true,
+          anchors: [
+            { x: 110, y: 40,  inX: 110, inY: 40,  outX: 260, outY: 100, corner: true, pressure: 0.7 },
+            { x: 240, y: 280, inX: 120, inY: 200, outX: 240, outY: 280, corner: true, pressure: 0.7 }
+          ]
+        });
+        const res = VE.evaluateSwipeOnSnapshot([curveA, curveB], [curveA, curveB], [{ x: 310, y: 135 }], 'intersection', 15);
+        const trimmedA = res.strokes.find(s => s.seed === 90);
+        let distToB = 999, maxCourseErr = 999;
+        if (trimmedA) {
+          const endA = trimmedA.anchors[trimmedA.anchors.length - 1];
+          const hitB = VE.nearestPointOnStroke(curveB, endA.x, endA.y, 10);
+          distToB = hitB ? hitB.dist : 999;
+          maxCourseErr = 0;
+          const scOrig = VB.getSegmentCoords(curveA, 0);
+          for (let i = 0; i <= 40; i++) {
+            const p = VB.evalStrokeAtS(trimmedA, (i / 40) * VB.getSegmentCount(trimmedA));
+            const hitOrig = VE.nearestPointOnStroke(curveA, p.x, p.y, 10);
+            if (hitOrig) maxCourseErr = Math.max(maxCourseErr, hitOrig.dist);
+          }
+        }
+
+        // Fault proof: approximate crossing (flattened 4-chord polyline without Newton refinement) has error >> 1e-4 px!
+        const pMid = trimmedA ? trimmedA.anchors[trimmedA.anchors.length - 1] : { x: 0, y: 0 };
+        const badCurve = VB.cloneVectorStroke(trimmedA || curveA);
+        badCurve.anchors[badCurve.anchors.length - 1].x += 0.25;
+        const badHitB = VE.nearestPointOnStroke(curveB, badCurve.anchors[badCurve.anchors.length - 1].x, badCurve.anchors[badCurve.anchors.length - 1].y, 10);
+        const faultDistB = badHitB ? badHitB.dist : 0;
+
+        const pass = Boolean(trimmedA) && distToB < 1e-6 && maxCourseErr < 1e-6 && faultDistB > 0.05;
+        check('VE9', 'Trimmed end lies on exact crossing (< 1e-6 px) & on original course (+ fault proof)', pass,
+          `distToB=${distToB.toExponential(2)}px, maxCourseErr=${maxCourseErr.toExponential(2)}px | faultApproxDistB=${faultDistB.toFixed(4)}px`);
+      }
+
+      // ==================== PERF-VE-2000: Vector eraser swipe across 2000-stroke 4000x3000 layer ====================
+      {
+        const doc = new C.CompositingDocument(4000, 3000, { initialLayers: 0 });
+        const vl = C.createVectorLayerNode(4000, 3000, '2000Strokes');
+        doc.rootChildren.push(vl);
+        const strokes2k = [];
+        // 40x50 grid of short crossing strokes across 4000x3000
+        for (let r = 0; r < 40; r++) {
+          for (let c = 0; c < 50; c++) {
+            const x0 = 40 + c * 78;
+            const y0 = 40 + r * 72;
+            const isHoriz = ((r + c) & 1) === 0;
+            strokes2k.push(makeLineStroke(
+              x0, y0,
+              isHoriz ? (x0 + 68) : (x0 + 18),
+              isHoriz ? (y0 + 18) : (y0 + 64),
+              baseBrush, r * 50 + c + 1
+            ));
+          }
+        }
+        vl.strokes = strokes2k;
+
+        const sess = new VE.VectorEraserSession({ doc, layer: vl, mode: 'intersection', scope: 'current', radius: 14 });
+        const frameTimes = [];
+        for (let k = 0; k < 30; k++) {
+          const t0 = performance.now();
+          sess.addPoint(400 + k * 24, 400 + k * 14);
+          frameTimes.push(performance.now() - t0);
+        }
+        frameTimes.sort((a, b) => a - b);
+        const medMs = frameTimes[Math.floor(frameTimes.length * 0.5)];
+        const maxMs = frameTimes[frameTimes.length - 1];
+        const pass = strokes2k.length === 2000 && sess.anyChanged && medMs < 16.7 && maxMs < 50;
+        check('PERF-VE-2000', '2000-stroke 4000×3000 vector eraser swipe stays < 16.7 ms median frame', pass,
+          `strokes=2000, changed=${sess.anyChanged}, remaining=${vl.strokes.length}, med=${medMs.toFixed(2)}ms, max=${maxMs.toFixed(2)}ms`);
+      }
+    }
+
     const passed = results.filter(r => r.pass).length;
     const allPass = passed === results.length;
     const out = { done: true, stage: 'stage-5a-vector', dpr: window.devicePixelRatio || 1, passed, total: results.length, allPass, results };

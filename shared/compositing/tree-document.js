@@ -65,6 +65,7 @@
       height: h,
       pixels,
       pixels32: new Uint32Array(pixels.buffer, pixels.byteOffset, w * h),
+      pixelRev: 0,
       opacity: 1.0,
       blendMode: 'normal',
       visible: true,
@@ -1677,6 +1678,7 @@
       }
       dirty = unionRect(dirty, { x: t.x, y: t.y, w: t.w, h: t.h });
     }
+    layer.pixelRev = (layer.pixelRev || 0) + 1;
     return dirty;
   }
 
@@ -1799,6 +1801,13 @@
     }
     this.redoStack.length = 0;
     entry.rev = ++this._nextRev;
+    if (entry.kind === 'layerTiles' || entry.kind === 'applyMask') {
+      const nd = this.doc.getLayerById(entry.nodeId);
+      if (nd) nd.pixelRev = (nd.pixelRev || 0) + 1;
+    } else if (entry.kind === 'maskTiles') {
+      const nd = this.doc.getLayerById(entry.nodeId);
+      if (nd && nd.mask) nd.mask.rev = (nd.mask.rev || 0) + 1;
+    }
     this.undoStack.push(entry);
     this._enforceBudget();
     if (this.onHistoryChange) this.onHistoryChange(this);

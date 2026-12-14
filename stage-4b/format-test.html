@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Stage 4B File Format Self-Test (OR1–OR8)</title>
+  <style>
+    body { margin: 20px; font-family: ui-monospace, Consolas, monospace; background: #14171d; color: #e6ebf2; font-size: 13px; line-height: 1.6; }
+    h1 { margin: 0 0 12px; font-size: 16px; }
+    .pass { color: #4ade80; }
+    .fail { color: #f87171; }
+  </style>
+</head>
+<body>
+  <h1>Stage 4B OpenRaster File Format Verification (OR1–OR8 + Fault Proofs)</h1>
+  <div id="selftest-overlay">Running…</div>
+
+  <script src="../shared/compositing/blend.js"></script>
+  <script src="../shared/mask/mask.js"></script>
+  <script src="../shared/surface/document.js"></script>
+  <script src="../shared/compositing/tree-document.js"></script>
+  <script src="../shared/file/crc32.js"></script>
+  <script src="../shared/file/zip.js"></script>
+  <script src="../shared/file/png.js"></script>
+  <script src="../shared/file/openraster.js"></script>
+  <script src="format-selftest.js"></script>
+</body>
+</html>

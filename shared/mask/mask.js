@@ -13,6 +13,7 @@
     const fill = initialValue === undefined ? 255 : (initialValue & 255);
     if (fill !== 0) this.data.fill(fill);
     this.enabled = true;
+    this.rev = 0;
   }
 
   GrayMask.prototype.clone = function () {
@@ -24,11 +25,13 @@
 
   GrayMask.prototype.fill = function (val) {
     this.data.fill(val & 255);
+    this.rev++;
   };
 
   GrayMask.prototype.invert = function () {
     const d = this.data;
     for (let i = 0; i < d.length; i++) d[i] = 255 - d[i];
+    this.rev++;
   };
 
   GrayMask.prototype.isEmpty = function () {
@@ -104,6 +107,7 @@
       if (t.x + t.w > maxX) maxX = t.x + t.w;
       if (t.y + t.h > maxY) maxY = t.y + t.h;
     }
+    mask.rev++;
     if (maxX <= minX || maxY <= minY) return null;
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   }
@@ -133,6 +137,7 @@
         }
       }
     }
+    grayMask.rev++;
   }
 
   const api = {

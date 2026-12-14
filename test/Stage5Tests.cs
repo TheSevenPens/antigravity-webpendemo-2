@@ -247,12 +247,39 @@ internal static class Stage5Tests
             double trX = verify.GetProperty("trX").GetDouble(), trY = verify.GetProperty("trY").GetDouble();
             int inG = verify.GetProperty("inG").GetInt32(), outA = verify.GetProperty("outA").GetInt32();
 
+            // 5. Verify layer right-click context menu opens with zero errors and Merge Down + Undo work
+            var ctxVerify = await cdp.EvalAsync(@"(() => {
+                const app = window.__stage5BApp;
+                const d = app.getDoc();
+                const beforeCount = d.rootChildren.length;
+                const topRow = document.querySelector('#layers-list .layer-row[data-layer-id]');
+                const r = topRow.getBoundingClientRect();
+                topRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10, button: 2 }));
+                const menu = document.getElementById('layer-ctx-menu');
+                const menuOpen = menu.classList.contains('open');
+                const items = Array.from(menu.querySelectorAll('button[role=menuitem]'));
+                const mergeBtn = items.find(b => b.textContent.includes('Merge Down'));
+                const mergeEnabled = Boolean(mergeBtn && !mergeBtn.disabled);
+                if (mergeBtn) mergeBtn.click();
+                const afterMergeCount = d.rootChildren.length;
+                app.doUndo();
+                const afterUndoCount = d.rootChildren.length;
+                return { menuOpen, itemCount: items.length, mergeEnabled, beforeCount, afterMergeCount, afterUndoCount };
+            })()");
+            int beforeCount = ctxVerify.GetProperty("beforeCount").GetInt32();
+            bool ctxOk = ctxVerify.GetProperty("menuOpen").GetBoolean()
+                         && ctxVerify.GetProperty("itemCount").GetInt32() >= 8
+                         && ctxVerify.GetProperty("mergeEnabled").GetBoolean()
+                         && beforeCount >= 2
+                         && ctxVerify.GetProperty("afterMergeCount").GetInt32() == beforeCount - 1
+                         && ctxVerify.GetProperty("afterUndoCount").GetInt32() == beforeCount;
+
             bool ok = sc == 1 && closed && pickedCount == 1
                       && Math.Abs(trX - 300) < 4.0 && Math.Abs(trY - 65) < 4.0
-                      && inG > 160 && outA == 0
+                      && inG > 160 && outA == 0 && ctxOk
                       && cdp.UncaughtExceptions.Count == 0 && cdp.ConsoleErrors.Count == 0;
             if (!ok) allPass = false;
-            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] CDP Stage 5B (scale={scale}): rect={sc}(closed={closed}), picked={pickedCount}, tr=({trX:F1},{trY:F1}), fill(inG={inG},outA={outA}), errs={cdp.UncaughtExceptions.Count + cdp.ConsoleErrors.Count}");
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] CDP Stage 5B (scale={scale}): rect={sc}(closed={closed}), picked={pickedCount}, tr=({trX:F1},{trY:F1}), fill(inG={inG},outA={outA}), ctxOk={ctxOk}, errs={cdp.UncaughtExceptions.Count + cdp.ConsoleErrors.Count}");
         }
         return allPass ? 0 : 1;
     }

@@ -1856,6 +1856,9 @@
     if (entry.kind === 'layerTiles' || entry.kind === 'applyMask' || entry.kind === 'vectorStrokes' || entry.kind === 'rasterizeVector') {
       const nd = this.doc.getLayerById(entry.nodeId);
       if (nd) nd.pixelRev = (nd.pixelRev || 0) + 1;
+    } else if (entry.kind === 'mergeDown') {
+      const nd = this.doc.getLayerById(entry.targetId);
+      if (nd) nd.pixelRev = (nd.pixelRev || 0) + 1;
     } else if (entry.kind === 'maskTiles') {
       const nd = this.doc.getLayerById(entry.nodeId);
       if (nd && nd.mask) nd.mask.rev = (nd.mask.rev || 0) + 1;
@@ -2121,6 +2124,216 @@
     if (!info) return null;
     const copy = cloneNodeSubtree(info.node, ' copy');
     return this.addNodeAboveActive(copy);
+  };
+
+  CompositingHistory.prototype.canMergeDown = function (nodeId) {
+    const doc = this.doc;
+    const info = doc.findNodeInfo(nodeId || doc.activeLayerId);
+    if (!info) return { ok: false, reason: 'Layer not found' };
+    const node = info.node;
+    if (node.kind === 'group') return { ok: false, reason: 'Groups cannot be merged down directly' };
+    if (info.index <= 0) return { ok: false, reason: 'No layer below to merge into' };
+    const target = info.list[info.index - 1];
+    if (!target || target.kind !== 'layer') return { ok: false, reason: 'Layer below must be a paint or vector layer' };
+    if (!node.visible || !target.visible) return { ok: false, reason: 'Show both layers before merging down' };
+    if (doc.getEffectiveState(node.id).locked || doc.getEffectiveState(target.id).locked) {
+      return { ok: false, reason: 'Unlock both layers before merging down' };
+    }
+    if ((node.isVector && node.newerEngineLocked) || (target.isVector && target.newerEngineLocked)) {
+      return { ok: false, reason: 'Cannot merge a locked newer-engine vector layer' };
+    }
+    return {
+      ok: true,
+      node,
+      target,
+      list: info.list,
+      parentId: info.parent ? info.parent.id : null,
+      index: info.index
+    };
+  };
+
+  CompositingHistory.prototype.mergeDown = function (nodeId) {
+    const check = this.canMergeDown(nodeId);
+    if (!check.ok) return { ok: false, reason: check.reason };
+    const doc = this.doc;
+    const { node, target, list, parentId, index } = check;
+    const prevActiveId = doc.activeLayerId;
+    const prevTarget = doc.paintTarget;
+    const prevTargetIsVector = Boolean(target.isVector);
+    const prevTargetStrokes = target.isVector ? (target.strokes || []).slice() : null;
+    const prevTargetNewerLocked = Boolean(target.newerEngineLocked);
+
+    const canVectorMerge = (
+      node.kind === 'layer' &&
+      node.isVector &&
+      target.isVector &&
+      (node.blendMode || 'normal') === 'normal' &&
+      (node.opacity === undefined || node.opacity >= 0.9999) &&
+      !node.clipped &&
+      (!node.mask || !node.mask.enabled)
+    );
+
+    if (canVectorMerge) {
+      const addedStrokes = (node.strokes || []).map(s =>
+        (ns.vectorBezier && ns.vectorBezier.cloneVectorStroke) ? ns.vectorBezier.cloneVectorStroke(s, false) : s
+      );
+      const nextTargetStrokes = prevTargetStrokes.concat(addedStrokes);
+      list.splice(index, 1);
+      target.strokes = nextTargetStrokes;
+      if (ns.vectorRenderer) {
+        ns.vectorRenderer.rerenderVectorLayerRegion(target, { x: 0, y: 0, w: doc.width, h: doc.height }, doc);
+      }
+      doc.activeLayerId = target.id;
+      doc.paintTarget = 'layer';
+      doc.invalidateStructure();
+      doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
+      this.push({
+        kind: 'mergeDown',
+        vectorMerge: true,
+        parentId,
+        index,
+        removedNode: node,
+        targetId: target.id,
+        prevTargetIsVector: true,
+        prevTargetStrokes,
+        prevTargetNewerLocked,
+        nextTargetStrokes,
+        tiles: null,
+        bytes: computeSubtreeBytes(node) + Math.max(256, addedStrokes.length * 128),
+        prevActiveId,
+        nextActiveId: target.id,
+        prevTarget,
+        nextTarget: 'layer'
+      });
+      return { ok: true, targetId: target.id, vectorMerge: true };
+    }
+
+    // Pixel composite path (paint/vector layer or adjustment onto target layer)
+    const w = doc.width, h = doc.height;
+    const inv255 = 1 / 255;
+    const tilesToCapture = node.kind === 'adjustment'
+      ? findNonEmptyLayerTiles(target, doc.tilesX, doc.tilesY)
+      : findNonEmptyLayerTiles(node, doc.tilesX, doc.tilesY);
+    const cap = captureLayerTiles(target, tilesToCapture, doc.tilesX);
+
+    if (target.isVector) {
+      target.isVector = false;
+      target.strokes = null;
+      target.newerEngineLocked = false;
+    }
+
+    const dst = target.pixels;
+    const maskData = (node.mask && node.mask.enabled) ? node.mask.data : null;
+    const effOp = clamp01(node.opacity !== undefined ? node.opacity : 1);
+
+    if (node.kind === 'adjustment') {
+      if (effOp > 0) {
+        const adjType = node.adjustType;
+        const adjParams = node.params;
+        const adjLut = node._lut;
+        const aTmp = doc._adjTmp || new Float32Array(3);
+        const total = w * h;
+        for (let i = 0, p = 0; i < total; i++, p += 4) {
+          const baByte = dst[p + 3];
+          if (baByte === 0) continue;
+          const strength = maskData ? (effOp * maskData[i] * inv255) : effOp;
+          if (strength <= 0) continue;
+          const ba = baByte * inv255;
+          const invBa = 1 / ba;
+          const br = clamp01(dst[p] * inv255 * invBa);
+          const bg = clamp01(dst[p + 1] * inv255 * invBa);
+          const bb = clamp01(dst[p + 2] * inv255 * invBa);
+          B.applyAdjustmentRgb(adjType, adjParams, br, bg, bb, aTmp, adjLut);
+          dst[p] = Math.min(255, Math.max(0, Math.round((br + (aTmp[0] - br) * strength) * ba * 255)));
+          dst[p + 1] = Math.min(255, Math.max(0, Math.round((bg + (aTmp[1] - bg) * strength) * ba * 255)));
+          dst[p + 2] = Math.min(255, Math.max(0, Math.round((bb + (aTmp[2] - bb) * strength) * ba * 255)));
+        }
+      }
+    } else if (effOp > 0) {
+      const src = node.pixels;
+      const mode = node.blendMode || 'normal';
+      const isNormal = mode === 'normal';
+      // Clip to target's pixel alpha when node is clipped directly to target (not when both share a lower base)
+      const clipToTarget = Boolean(node.clipped && !target.clipped);
+      const bTmp = doc._blendTmp || new Float32Array(3);
+      const total = w * h;
+      for (let i = 0, p = 0; i < total; i++, p += 4) {
+        const laByte = src[p + 3];
+        if (laByte === 0) continue;
+        const la = laByte * inv255;
+        const mMul = maskData ? (maskData[i] * inv255) : 1;
+        const baByte = dst[p + 3];
+        const ba = baByte * inv255;
+        const cMul = clipToTarget ? ba : 1;
+        const effA = la * mMul * effOp * cMul;
+        if (effA <= 0) continue;
+
+        const lr = src[p] * inv255;
+        const lg = src[p + 1] * inv255;
+        const lb = src[p + 2] * inv255;
+        const dr = dst[p] * inv255;
+        const dg = dst[p + 1] * inv255;
+        const db = dst[p + 2] * inv255;
+
+        let outR, outG, outB, outA;
+        if (isNormal) {
+          const sc = effA / la;
+          const inv = 1 - effA;
+          outR = lr * sc + dr * inv;
+          outG = lg * sc + dg * inv;
+          outB = lb * sc + db * inv;
+          outA = effA + ba * inv;
+        } else {
+          const invLa = 1 / la;
+          const csR = clamp01(lr * invLa), csG = clamp01(lg * invLa), csB = clamp01(lb * invLa);
+          let mr, mg, mb;
+          if (ba <= 0) {
+            mr = csR; mg = csG; mb = csB;
+          } else {
+            const invBa = 1 / ba;
+            B.blendRgb(mode, clamp01(dr * invBa), clamp01(dg * invBa), clamp01(db * invBa), csR, csG, csB, bTmp);
+            const invAb = 1 - ba;
+            mr = invAb * csR + ba * bTmp[0];
+            mg = invAb * csG + ba * bTmp[1];
+            mb = invAb * csB + ba * bTmp[2];
+          }
+          const invAs = 1 - effA;
+          outR = effA * mr + invAs * dr;
+          outG = effA * mg + invAs * dg;
+          outB = effA * mb + invAs * db;
+          outA = effA + invAs * ba;
+        }
+        dst[p] = Math.min(255, Math.max(0, Math.round(outR * 255)));
+        dst[p + 1] = Math.min(255, Math.max(0, Math.round(outG * 255)));
+        dst[p + 2] = Math.min(255, Math.max(0, Math.round(outB * 255)));
+        dst[p + 3] = Math.min(255, Math.max(0, Math.round(outA * 255)));
+      }
+    }
+
+    list.splice(index, 1);
+    doc.activeLayerId = target.id;
+    doc.paintTarget = 'layer';
+    doc.invalidateStructure();
+    doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
+    this.push({
+      kind: 'mergeDown',
+      vectorMerge: false,
+      parentId,
+      index,
+      removedNode: node,
+      targetId: target.id,
+      prevTargetIsVector,
+      prevTargetStrokes,
+      prevTargetNewerLocked,
+      nextTargetStrokes: null,
+      tiles: cap.entries,
+      bytes: cap.bytes + computeSubtreeBytes(node),
+      prevActiveId,
+      nextActiveId: target.id,
+      prevTarget,
+      nextTarget: 'layer'
+    });
+    return { ok: true, targetId: target.id, vectorMerge: false };
   };
 
   CompositingHistory.prototype.deleteNode = function (nodeId) {
@@ -2629,6 +2842,54 @@
         dirtyRect = { x: 0, y: 0, w: doc.width, h: doc.height };
         dirtyNodeIds.push(node.id);
       }
+    } else if (step.kind === 'mergeDown') {
+      const list = this._getParentList(step.parentId);
+      const target = doc.getLayerById(step.targetId);
+      if (isUndo) {
+        if (target && target.kind === 'layer') {
+          if (step.vectorMerge) {
+            target.isVector = true;
+            target.strokes = (step.prevTargetStrokes || []).slice();
+            target.newerEngineLocked = Boolean(step.prevTargetNewerLocked);
+            if (ns.vectorRenderer) {
+              ns.vectorRenderer.rerenderVectorLayerRegion(target, { x: 0, y: 0, w: doc.width, h: doc.height }, doc);
+            }
+          } else {
+            if (step.tiles) swapLayerTilesInPlace(target, step.tiles);
+            if (step.prevTargetIsVector) {
+              target.isVector = true;
+              target.strokes = (step.prevTargetStrokes || []).slice();
+              target.newerEngineLocked = Boolean(step.prevTargetNewerLocked);
+            }
+          }
+          dirtyNodeIds.push(target.id);
+        }
+        step.removedNode.parentId = step.parentId;
+        list.splice(Math.max(0, Math.min(list.length, step.index)), 0, step.removedNode);
+        dirtyNodeIds.push(step.removedNode.id);
+      } else {
+        const idx = list.findIndex(n => n.id === step.removedNode.id);
+        if (idx >= 0) list.splice(idx, 1);
+        if (target && target.kind === 'layer') {
+          if (step.vectorMerge) {
+            target.isVector = true;
+            target.strokes = (step.nextTargetStrokes || []).slice();
+            if (ns.vectorRenderer) {
+              ns.vectorRenderer.rerenderVectorLayerRegion(target, { x: 0, y: 0, w: doc.width, h: doc.height }, doc);
+            }
+          } else {
+            if (step.tiles) swapLayerTilesInPlace(target, step.tiles);
+            if (step.prevTargetIsVector) {
+              target.isVector = false;
+              target.strokes = null;
+              target.newerEngineLocked = false;
+            }
+          }
+          dirtyNodeIds.push(target.id);
+        }
+      }
+      doc.invalidateStructure();
+      dirtyRect = { x: 0, y: 0, w: doc.width, h: doc.height };
     }
 
     doc.activeLayerId = isUndo ? step.prevActiveId : step.nextActiveId;

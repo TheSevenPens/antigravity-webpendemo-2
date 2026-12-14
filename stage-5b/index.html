@@ -11,12 +11,78 @@
       --bg: #1f242c;
       --panel: #272d37;
       --panel-2: #2f3642;
+      --panel-hover: #3a4352;
+      --chrome-bar: #1c2128;
+      --tab-strip: #171b22;
+      --tab-inactive: #202630;
+      --tab-hover: #29313e;
+      --tab-active-border: #4f5b6e;
+      --canvas-bg: #181c22;
+      --input-bg: #191e26;
+      --sub-surface: #1c222b;
+      --layer-selected: #313d52;
+      --layer-drop: #2d4060;
+      --layer-paper: #232933;
       --border: #3d4654;
       --text: #eef2f7;
       --muted: #9aa6b8;
       --accent: #4c8dff;
+      --accent-text: #93c5fd;
+      --accent-text-hover: #bfdbfe;
+      --accent-soft: rgba(76, 141, 255, 0.18);
       --warn: #f59e0b;
+      --warn-text: #fde68a;
       --danger: #ef5350;
+      --danger-text: #fecaca;
+      --kbd-bg: #181d25;
+      --kbd-border: #485466;
+      --kbd-text: #e2e8f0;
+      --hover-subtle: rgba(255, 255, 255, 0.08);
+      --swatch-border: rgba(255, 255, 255, 0.28);
+      --swatch-empty-bg: rgba(12, 16, 22, 0.65);
+      --swatch-empty-border: rgba(148, 163, 184, 0.48);
+      --shadow-pop: rgba(0, 0, 0, 0.55);
+      --vec-badge-text: #fdba74;
+      --ref-text: #7dd3fc;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #eef1f6;
+      --panel: #f5f7fa;
+      --panel-2: #e6ebf2;
+      --panel-hover: #d8e0ec;
+      --chrome-bar: #e8ecf2;
+      --tab-strip: #dce2eb;
+      --tab-inactive: #e6ebf2;
+      --tab-hover: #edf1f7;
+      --tab-active-border: #b8c4d4;
+      --canvas-bg: #d4dbe4;
+      --input-bg: #ffffff;
+      --sub-surface: #ebeff5;
+      --layer-selected: #d6e6ff;
+      --layer-drop: #c7dcff;
+      --layer-paper: #e9edf3;
+      --border: #c5cedb;
+      --text: #1a2230;
+      --muted: #5a677c;
+      --accent: #2563eb;
+      --accent-text: #1d4ed8;
+      --accent-text-hover: #1e40af;
+      --accent-soft: rgba(37, 99, 235, 0.14);
+      --warn: #d97706;
+      --warn-text: #92400e;
+      --danger: #dc2626;
+      --danger-text: #b91c1c;
+      --kbd-bg: #ffffff;
+      --kbd-border: #b8c3d4;
+      --kbd-text: #1e293b;
+      --hover-subtle: rgba(15, 23, 42, 0.07);
+      --swatch-border: rgba(15, 23, 42, 0.28);
+      --swatch-empty-bg: rgba(15, 23, 42, 0.05);
+      --swatch-empty-border: rgba(71, 85, 105, 0.45);
+      --shadow-pop: rgba(15, 23, 42, 0.22);
+      --vec-badge-text: #c2410c;
+      --ref-text: #0369a1;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -35,7 +101,7 @@
     /* Tab strip (multi-document tabs, scrollable with overflow menu) */
     .tab-strip {
       display: flex; align-items: flex-end; gap: 3px; padding: 3px 6px 0; height: 28px;
-      background: #171b22; border-bottom: 1px solid var(--border);
+      background: var(--tab-strip); border-bottom: 1px solid var(--border);
       user-select: none; -webkit-user-select: none; overflow: hidden;
     }
     .tab-list {
@@ -45,12 +111,12 @@
     .tab-list::-webkit-scrollbar { display: none; }
     .doc-tab {
       display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 10px;
-      background: #202630; color: var(--muted); border: 1px solid var(--border); border-bottom: none;
+      background: var(--tab-inactive); color: var(--muted); border: 1px solid var(--border); border-bottom: none;
       border-radius: 5px 5px 0 0; font-size: 12px; font-weight: 500; cursor: pointer;
       flex: 0 0 auto; max-width: 210px; white-space: nowrap;
     }
-    .doc-tab:hover { background: #29313e; color: var(--text); }
-    .doc-tab.active { background: var(--bg); color: var(--text); font-weight: 600; border-color: #4f5b6e; }
+    .doc-tab:hover { background: var(--tab-hover); color: var(--text); }
+    .doc-tab.active { background: var(--bg); color: var(--text); font-weight: 600; border-color: var(--tab-active-border); }
     .doc-tab-name { overflow: hidden; text-overflow: ellipsis; max-width: 145px; }
     .tab-unsaved-dot { display: none; color: var(--accent); font-size: 14px; line-height: 1; }
     .tab-unsaved-dot.visible { display: inline; }
@@ -59,27 +125,27 @@
       width: 16px; height: 16px; padding: 0; border: none; border-radius: 3px;
       background: transparent; color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer;
     }
-    .doc-tab-close:hover { background: rgba(239, 83, 80, 0.25); color: #fecaca; }
+    .doc-tab-close:hover { background: rgba(239, 83, 80, 0.25); color: var(--danger-text); }
     .tab-new-btn, .tab-overflow-btn {
       display: inline-flex; align-items: center; justify-content: center;
       height: 22px; min-width: 24px; padding: 0 6px; margin-bottom: 2px;
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       border-radius: 4px; font: inherit; font-size: 13px; cursor: pointer; flex: 0 0 auto;
     }
-    .tab-new-btn:hover, .tab-overflow-btn:hover { background: #3a4352; }
+    .tab-new-btn:hover, .tab-overflow-btn:hover { background: var(--panel-hover); }
     .tab-overflow-btn { display: none; font-size: 11px; }
     .tab-overflow-btn.visible { display: inline-flex; }
     /* Empty window overlay (when 0 documents open) */
     #empty-window-overlay {
       position: absolute; inset: 0; display: none; flex-direction: column;
       align-items: center; justify-content: center; gap: 14px;
-      background: #181c22; z-index: 20; text-align: center; padding: 24px;
+      background: var(--canvas-bg); z-index: 20; text-align: center; padding: 24px;
     }
     #empty-window-overlay.open { display: flex; }
     .empty-card {
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
       padding: 22px 26px; max-width: 380px; width: 100%;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 12px 32px var(--shadow-pop);
       display: flex; flex-direction: column; gap: 12px; align-items: center;
     }
     .empty-card h2 { margin: 0; font-size: 16px; color: var(--text); }
@@ -100,18 +166,18 @@
     .modal-backdrop.open { display: flex; }
     .modal-card {
       width: min(440px, 94vw); background: var(--panel); border: 1px solid var(--border);
-      border-radius: 9px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65); overflow: hidden;
+      border-radius: 9px; box-shadow: 0 18px 48px var(--shadow-pop); overflow: hidden;
       display: flex; flex-direction: column;
     }
     .modal-header {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 14px; border-bottom: 1px solid var(--border); background: #202630;
+      padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--tab-inactive);
     }
     .modal-header h3 { margin: 0; font-size: 14px; font-weight: 700; }
     .modal-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
     .modal-row { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 8px; }
     .modal-row input[type="text"], .modal-row input[type="number"], .modal-row select {
-      font: inherit; font-size: 12.5px; color: var(--text); background: #191e26;
+      font: inherit; font-size: 12.5px; color: var(--text); background: var(--input-bg);
       border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px; height: 29px; width: 100%;
     }
     .modal-row input.invalid { border-color: var(--danger); }
@@ -123,14 +189,14 @@
     .nd-bg-radios label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
     #nd-bg-color { width: 28px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: transparent; cursor: pointer; }
     .modal-error {
-      display: none; font-size: 11.5px; color: #fca5a5; background: rgba(239, 83, 80, 0.14);
+      display: none; font-size: 11.5px; color: var(--danger-text); background: rgba(239, 83, 80, 0.14);
       border: 1px solid rgba(239, 83, 80, 0.45); border-radius: 4px; padding: 6px 8px; line-height: 1.35;
     }
     .modal-error.visible { display: block; }
     .modal-mem-info { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
     .modal-footer {
       display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-      padding: 10px 14px; border-top: 1px solid var(--border); background: #202630;
+      padding: 10px 14px; border-top: 1px solid var(--border); background: var(--tab-inactive);
     }
     .modal-footer.spread { justify-content: space-between; }
     .modal-footer button {
@@ -139,13 +205,13 @@
       background: var(--panel-2); color: var(--text);
     }
     .modal-footer button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .modal-footer button.danger { background: rgba(239, 83, 80, 0.2); border-color: var(--danger); color: #fecaca; }
+    .modal-footer button.danger { background: rgba(239, 83, 80, 0.18); border-color: var(--danger); color: var(--danger-text); }
     .modal-footer button:disabled { opacity: 0.45; cursor: default; }
     .drop-highlight { outline: 3px dashed var(--accent); outline-offset: -5px; }
     /* Native-style top main menu bar */
     .menu-bar {
       display: flex; align-items: stretch; gap: 2px; padding: 0 6px; height: 30px;
-      background: #1c2128; border-bottom: 1px solid var(--border);
+      background: var(--chrome-bar); border-bottom: 1px solid var(--border);
       white-space: nowrap; user-select: none; -webkit-user-select: none; position: relative; z-index: 30;
     }
     .menu-bar-item { position: relative; display: flex; align-items: stretch; }
@@ -154,7 +220,7 @@
       border: none; border-radius: 4px; padding: 0 10px; margin: 3px 0; cursor: pointer;
       display: flex; align-items: center;
     }
-    .menu-bar-btn:hover { background: rgba(255, 255, 255, 0.08); }
+    .menu-bar-btn:hover { background: var(--hover-subtle); }
     .menu-bar-item.open .menu-bar-btn { background: var(--accent); color: #fff; }
     .menu-dropdown { min-width: 232px; padding: 4px; gap: 1px; }
     .menu-dropdown button[role="menuitem"] {
@@ -168,29 +234,33 @@
     .menu-dropdown button[role="menuitem"]:disabled { opacity: 0.4; cursor: default; }
     .menu-shortcut { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; margin-left: auto; }
     .menu-sep { height: 1px; background: var(--border); margin: 4px 6px; }
-    .menu-check { display: inline-block; width: 14px; text-align: left; color: #93c5fd; font-weight: 700; }
+    .menu-check { display: inline-block; width: 14px; text-align: left; color: var(--accent-text); font-weight: 700; }
     .menu-dropdown button[role="menuitem"]:hover:not(:disabled) .menu-check { color: #fff; }
     /* Sidebar Tools selector + contextual Tool Options */
     .tools-selector { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
     .tool-sel-btn {
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-      padding: 5px 2px; border-radius: 5px; font: inherit; font-size: 10px; line-height: 1.15;
+      display: flex; align-items: center; justify-content: center;
+      height: 28px; padding: 0; border-radius: 5px; font: inherit;
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer;
     }
-    .tool-sel-btn .t-ico { display: inline-flex; align-items: center; justify-content: center; height: 16px; font-size: 14px; line-height: 1; }
-    .tool-sel-btn .t-ico svg { width: 15px; height: 15px; display: block; }
-    .tool-sel-btn:hover { background: #3a4352; }
-    .tool-sel-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .tool-sel-btn .t-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+    .tool-sel-btn .t-ico svg { width: 16px; height: 16px; display: block; }
+    .tool-sel-btn:hover { background: var(--panel-hover); }
+    .tool-sel-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .opt-pane { display: none; flex-direction: column; gap: 6px; }
     .opt-pane.active { display: flex; }
-    .subtool-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+    .subtool-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+    .subtool-grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
     .subtool-btn, .sel-mode-btn {
-      font: inherit; font-size: 11px; padding: 4px 2px; border-radius: 4px; text-align: center;
+      display: flex; align-items: center; justify-content: center;
+      height: 28px; padding: 0; border-radius: 5px; font: inherit;
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer;
     }
-    .subtool-btn:hover, .sel-mode-btn:hover { background: #3a4352; }
+    .subtool-btn .t-ico, .sel-mode-btn .t-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+    .subtool-btn .t-ico svg, .sel-mode-btn .t-ico svg { width: 16px; height: 16px; display: block; }
+    .subtool-btn:hover, .sel-mode-btn:hover { background: var(--panel-hover); }
     .subtool-btn.active, .sel-mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .sel-mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+    .sel-mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
     .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
     .opt-row label { display: inline-flex; align-items: center; gap: 5px; }
     .opt-row select, .opt-row input[type="number"], .tr-grid input[type="number"] {
@@ -206,14 +276,14 @@
     .tr-actions .cancel-btn { background: #475569; border-color: #64748b; color: #fff; }
     #tr-clip-warn {
       display: none; padding: 5px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 600; line-height: 1.35;
-      background: rgba(245, 158, 11, 0.22); border: 1px solid var(--warn); color: #fde68a;
+      background: rgba(245, 158, 11, 0.22); border: 1px solid var(--warn); color: var(--warn-text);
     }
     #tr-clip-warn.visible { display: block; }
     .dropdown-wrap { position: relative; display: inline-block; }
     .dropdown-menu {
       position: fixed; top: 31px; left: 0; min-width: 220px; background: var(--panel);
       border: 1px solid var(--border); border-radius: 6px; padding: 6px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); display: none; z-index: 120;
+      box-shadow: 0 8px 24px var(--shadow-pop); display: none; z-index: 120;
     }
     .dropdown-menu.right { left: auto; right: 0; }
     .dropdown-menu.open { display: flex; flex-direction: column; gap: 3px; }
@@ -223,8 +293,8 @@
       font-size: 11px; color: var(--muted); white-space: normal; line-height: 1.35;
       padding: 5px 10px 3px; border-top: 1px solid var(--border); margin-top: 3px;
     }
-    .workspace { display: grid; grid-template-columns: 1fr 310px; min-height: 0; min-width: 0; position: relative; }
-    .canvas-host { position: relative; background: #181c22; overflow: hidden; user-select: none; -webkit-user-select: none; }
+    .workspace { display: grid; grid-template-columns: 286px 1fr 296px; min-height: 0; min-width: 0; position: relative; }
+    .canvas-host { position: relative; background: var(--canvas-bg); overflow: hidden; user-select: none; -webkit-user-select: none; }
     #view-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
     #view-canvas.panning { cursor: grab; }
     #overlay-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
@@ -241,16 +311,19 @@
     }
     .sidebar {
       display: flex; flex-direction: column; background: var(--panel);
-      border-left: 1px solid var(--border); min-height: 0; overflow-y: auto;
+      min-height: 0; overflow-y: auto;
       scrollbar-gutter: stable; padding: 9px 10px; gap: 9px;
     }
+    .sidebar-left { border-right: 1px solid var(--border); }
+    .sidebar-right { border-left: 1px solid var(--border); }
     .panel-section { border-bottom: 1px solid var(--border); padding-bottom: 9px; }
-    .panel-section:last-child { border-bottom: none; padding-bottom: 0; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .panel-section:last-child { border-bottom: none; padding-bottom: 0; }
+    .sidebar-right .panel-section:last-child { flex: 1; display: flex; flex-direction: column; min-height: 0; }
     .panel-section.collapsed { padding-bottom: 5px; flex: 0 0 auto; }
     .panel-section.collapsed .panel-header { margin-bottom: 0; }
     .panel-section.collapsed .panel-body { display: none; }
-    .panel-section:last-child .panel-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-    .panel-section:last-child.collapsed .panel-body { display: none; }
+    .sidebar-right .panel-section:last-child .panel-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .sidebar-right .panel-section:last-child.collapsed .panel-body { display: none; }
     .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 4px; }
     .panel-toggle {
       display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 0; margin: 0;
@@ -264,23 +337,51 @@
     }
     .panel-section.collapsed .panel-chevron { transform: rotate(-90deg); }
     .panel-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .panel-header-link {
+      font: inherit; font-size: 11px; color: var(--accent-text); background: transparent; border: none;
+      padding: 1px 3px; border-radius: 3px; cursor: pointer; text-decoration: none; line-height: 1.2;
+    }
+    .panel-header-link:hover { color: var(--accent-text-hover); text-decoration: underline; }
     .icon-actions { display: flex; gap: 3px; flex-wrap: wrap; }
     .icon-actions button, .panel-btn {
       font: inherit; font-size: 11px; padding: 3px 7px; height: 24px;
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       border-radius: 4px; cursor: pointer;
     }
-    .icon-actions button:hover:not(:disabled), .panel-btn:hover:not(:disabled) { background: #3a4352; }
+    .icon-actions button:hover:not(:disabled), .panel-btn:hover:not(:disabled) { background: var(--panel-hover); }
+    .icon-actions .menu-dropdown button[role="menuitem"] {
+      background: transparent; border: none; height: auto; padding: 5px 10px; font-size: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .icon-actions .menu-dropdown button[role="menuitem"]:hover:not(:disabled) { background: var(--accent); color: #fff; }
     .panel-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .panel-btn.full { width: 100%; margin-top: 5px; height: 27px; font-size: 12px; }
-    .brush-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; }
+    .brush-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 6px; }
     .brush-tabs button {
-      font: inherit; font-size: 11px; padding: 5px 4px; background: var(--panel-2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      height: 28px; padding: 0; font: inherit;
+      background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 5px; cursor: pointer;
     }
+    .brush-tabs button .b-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+    .brush-tabs button .b-ico svg { width: 16px; height: 16px; display: block; }
+    .brush-tabs button:hover:not(:disabled) { background: var(--panel-hover); }
     .brush-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .mode-row { display: flex; gap: 10px; font-size: 12px; margin-bottom: 5px; align-items: center; flex-wrap: wrap; }
     .mode-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .paint-mode-toggle {
+      display: inline-flex; align-items: center; gap: 2px; padding: 2px; width: fit-content;
+      background: var(--tab-strip); border: 1px solid var(--border); border-radius: 6px;
+    }
+    .paint-mode-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 22px; padding: 0; border: none; border-radius: 4px;
+      background: transparent; color: var(--muted); cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+    }
+    .paint-mode-btn svg { width: 15px; height: 15px; display: block; }
+    .paint-mode-btn:hover:not(.active) { background: var(--hover-subtle); color: var(--text); }
+    .paint-mode-btn.active { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
     .slider-row { display: grid; grid-template-columns: 62px 1fr 48px; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; }
     .slider-row input[type="range"] { width: 100%; margin: 0; }
     .slider-row input[type="number"] {
@@ -300,15 +401,62 @@
     }
     .colour-hex-input.invalid { border-color: var(--danger); }
     .oklch-badge { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; margin-left: auto; }
-    .hsv-picker-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
-    #sv-canvas { width: 210px; height: 210px; aspect-ratio: 1 / 1; display: block; border: 1px solid var(--border); border-radius: 4px; touch-action: none; cursor: crosshair; flex: none; }
-    #hue-canvas { width: 22px; height: 210px; display: block; border: 1px solid var(--border); border-radius: 4px; touch-action: none; cursor: ns-resize; flex: none; }
-    .rgb-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 6px; font-size: 11px; }
-    .rgb-row label { display: flex; align-items: center; gap: 3px; color: var(--muted); }
-    .rgb-row input { width: 100%; font: inherit; font-size: 11px; text-align: right; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; }
+    .hsv-picker-row { display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+    #sv-canvas { width: 228px; height: 228px; aspect-ratio: 1 / 1; display: block; border-radius: 50%; touch-action: none; cursor: crosshair; flex: none; }
+    .rgb-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 11px; }
+    .rgb-row label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+    .rgb-row input { width: 46px; font: inherit; font-family: ui-monospace, Consolas, monospace; font-size: 11px; text-align: right; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; }
+    .fav-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 10.5px; color: var(--muted); }
+    .fav-hint { font-size: 9.5px; opacity: 0.75; }
     .recent-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 5px; }
-    .recent-swatch { height: 18px; border-radius: 3px; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; padding: 0; }
-    .recent-swatch.empty { opacity: 0.35; cursor: default; }
+    .recent-swatch {
+      position: relative; height: 20px; border-radius: 3px; border: 1px solid var(--swatch-border);
+      background: var(--panel-2); cursor: pointer; padding: 0; touch-action: none; user-select: none;
+    }
+    .recent-swatch:hover { border-color: var(--accent); }
+    .recent-swatch.empty { background: var(--swatch-empty-bg); border: 1px dashed var(--swatch-empty-border); color: var(--muted); }
+    .recent-swatch.empty:hover { border-color: var(--accent); color: var(--accent-text); }
+    .recent-swatch.empty:hover::after { content: '+'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; font-weight: 600; }
+    .recent-swatch.dragging { opacity: 0.35; }
+    .recent-swatch.drop-target { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+    .fav-drag-ghost {
+      position: fixed; width: 22px; height: 22px; border-radius: 4px; pointer-events: none; z-index: 300;
+      border: 2px solid #fff; box-shadow: 0 4px 12px var(--shadow-pop); transform: translate(-50%, -50%);
+      display: none;
+    }
+    .fav-ctx-menu {
+      position: fixed; z-index: 260; min-width: 168px; padding: 4px; border-radius: 6px;
+      background: var(--panel); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow-pop);
+      display: none; flex-direction: column; gap: 1px;
+    }
+    .fav-ctx-menu.open { display: flex; }
+    .fav-ctx-menu button {
+      font: inherit; font-size: 11.5px; padding: 5px 8px; text-align: left; border-radius: 4px;
+      background: transparent; color: var(--text); border: none; cursor: pointer;
+    }
+    .fav-ctx-menu button:hover { background: var(--accent); color: #fff; }
+    .fav-ctx-menu .fav-ctx-sep { height: 1px; background: var(--border); margin: 3px 2px; }
+
+    .layer-ctx-menu {
+      position: fixed; z-index: 270; min-width: 210px; max-height: calc(100vh - 16px); overflow-y: auto;
+      padding: 4px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border);
+      box-shadow: 0 10px 28px var(--shadow-pop); display: none; flex-direction: column; gap: 1px;
+    }
+    .layer-ctx-menu.open { display: flex; }
+    .layer-ctx-menu button {
+      font: inherit; font-size: 12px; padding: 5px 8px; text-align: left; border-radius: 4px;
+      background: transparent; color: var(--text); border: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+    }
+    .layer-ctx-menu button .lctx-left { display: inline-flex; align-items: center; gap: 6px; }
+    .layer-ctx-menu button .lctx-chk { display: inline-block; width: 12px; text-align: center; font-weight: 700; color: var(--accent-text); }
+    .layer-ctx-menu button .lctx-key { font-size: 10.5px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+    .layer-ctx-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+    .layer-ctx-menu button:hover:not(:disabled) .lctx-chk,
+    .layer-ctx-menu button:hover:not(:disabled) .lctx-key { color: rgba(255, 255, 255, 0.9); }
+    .layer-ctx-menu button.danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
+    .layer-ctx-menu button:disabled { opacity: 0.4; cursor: default; }
+    .layer-ctx-menu .lctx-sep { height: 1px; background: var(--border); margin: 3px 2px; }
 
     /* Stage 3A Layers Tree Panel */
     .layers-list {
@@ -318,27 +466,29 @@
     .layer-row {
       display: flex; align-items: center; gap: 4px; padding: 3px 5px;
       background: var(--panel-2); border: 1px solid transparent; border-radius: 5px;
-      cursor: pointer; user-select: none; min-height: 32px;
+      cursor: pointer; user-select: none; -webkit-user-select: none; min-height: 32px;
+      touch-action: none;
     }
-    .layer-row.selected { border-color: var(--accent); background: #313d52; }
+    .layer-row.selected { border-color: var(--accent); background: var(--layer-selected); }
+    .layer-row.dragging { opacity: 0.45; }
     .layer-row.flash-warn { outline: 2px solid var(--warn); }
     .layer-row.drop-above { border-top: 2px solid var(--accent); }
     .layer-row.drop-below { border-bottom: 2px solid var(--accent); }
-    .layer-row.drop-inside { outline: 2px dashed var(--accent); background: #2d4060; }
-    .layer-row.paper-row { opacity: 0.9; background: #232933; cursor: default; }
-    .layer-grip { cursor: grab; color: var(--muted); font-size: 12px; width: 13px; text-align: center; flex: none; }
+    .layer-row.drop-inside { outline: 2px dashed var(--accent); background: var(--layer-drop); }
+    .layer-row.paper-row { opacity: 0.9; background: var(--layer-paper); cursor: default; touch-action: auto; }
+    .layer-grip { cursor: grab; color: var(--muted); font-size: 12px; width: 13px; text-align: center; flex: none; touch-action: none; }
     .layer-toggle {
       padding: 0; width: 19px; height: 19px; font-size: 10px; flex: none;
       background: transparent; border: 1px solid transparent; border-radius: 3px; color: var(--muted); cursor: pointer;
     }
-    .layer-toggle.on { color: var(--text); background: rgba(76, 141, 255, 0.22); border-color: rgba(76, 141, 255, 0.45); }
+    .layer-toggle.on { color: var(--text); background: var(--accent-soft); border-color: rgba(76, 141, 255, 0.45); }
     .layer-toggle.off-dim { opacity: 0.35; }
     .clip-arrow { color: var(--accent); font-size: 12px; font-weight: 700; flex: none; }
     .layer-thumb {
       width: 32px; height: 24px; border: 1px solid var(--border); border-radius: 3px;
       background: #fff; display: block; flex: none;
     }
-    .layer-thumb.active-target { outline: 2px solid #ffffff; }
+    .layer-thumb.active-target { outline: 2px solid var(--text); }
     .mask-thumb {
       width: 24px; height: 24px; border: 1px solid var(--border); border-radius: 3px;
       background: #fff; display: block; flex: none; cursor: pointer; position: relative;
@@ -347,25 +497,26 @@
     .mask-thumb.disabled { opacity: 0.35; border-color: var(--danger); }
     .node-badge {
       width: 24px; height: 24px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center;
-      font-size: 13px; background: #1e2530; border: 1px solid var(--border); flex: none;
+      font-size: 13px; background: var(--sub-surface); border: 1px solid var(--border); flex: none;
     }
     .layer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
     .layer-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .layer-sub { font-size: 10px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; display: flex; gap: 5px; align-items: center; }
     .group-iso-btn {
       font: inherit; font-size: 10px; padding: 0 4px; height: 16px; border-radius: 3px;
-      background: #1d2430; color: var(--accent); border: 1px solid var(--border); cursor: pointer;
+      background: var(--sub-surface); color: var(--accent-text); border: 1px solid var(--border); cursor: pointer;
     }
     .layer-name-input {
       width: 100%; font: inherit; font-size: 12px; padding: 1px 4px;
-      background: #181c22; color: var(--text); border: 1px solid var(--accent); border-radius: 3px;
+      background: var(--input-bg); color: var(--text); border: 1px solid var(--accent); border-radius: 3px;
     }
+    .layer-top-bar { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
     .layer-controls-bar { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
     .blend-clip-row { display: flex; gap: 5px; align-items: center; }
     .blend-dropdown-wrap { position: relative; flex: 1; }
     #blend-menu-btn { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; }
     #blend-menu-popup {
-      position: absolute; bottom: 28px; left: 0; width: 175px; max-height: 340px; overflow-y: auto;
+      position: absolute; top: calc(100% + 4px); left: 0; width: 175px; max-height: 260px; overflow-y: auto;
       background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); display: none; z-index: 80;
     }
@@ -384,20 +535,20 @@
     /* Adjustment inspector card inside Layers section */
     #adj-inspector {
       display: none; flex-direction: column; gap: 4px; padding: 7px 8px; margin-top: 5px;
-      background: #1f2530; border: 1px solid var(--border); border-radius: 5px;
+      background: var(--sub-surface); border: 1px solid var(--border); border-radius: 5px;
     }
     #adj-inspector.open { display: flex; }
     #adj-inspector .adj-title { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; }
 
     /* Brush Settings overlay drawer — category-organized (painting-app-ui/brush-settings.md) */
     #brush-settings-backdrop {
-      position: fixed; inset: 42px 0 26px 0; z-index: 30; display: none; background: rgba(0, 0, 0, 0.15);
+      position: fixed; inset: 58px 0 30px 286px; z-index: 30; display: none; background: rgba(0, 0, 0, 0.15);
     }
     #brush-settings-backdrop.open { display: block; }
     #brush-settings-panel {
-      position: absolute; top: 0; right: 0; bottom: 0; width: 450px; max-width: 96vw; background: var(--panel);
-      border-left: 1px solid var(--border); padding: 10px 12px; overflow: hidden;
-      display: flex; flex-direction: column; gap: 8px; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+      position: absolute; top: 0; left: 0; bottom: 0; width: 450px; max-width: 100%;
+      background: var(--panel); border-right: 1px solid var(--border); padding: 10px 12px; overflow: hidden;
+      display: flex; flex-direction: column; gap: 8px; box-shadow: 8px 0 24px var(--shadow-pop);
     }
     .preview-box { width: 100%; height: 68px; border: 1px solid var(--border); border-radius: 5px; background: #ffffff; overflow: hidden; flex: none; }
     #brush-preview-canvas { display: block; width: 100%; height: 100%; }
@@ -422,11 +573,11 @@
       width: 24px; height: 24px; padding: 0; font-size: 11px; border-radius: 4px;
       background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); cursor: pointer;
     }
-    .dyn-btn.has-dyn { color: #93c5fd; border-color: var(--accent); background: rgba(76, 141, 255, 0.2); }
+    .dyn-btn.has-dyn { color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft); }
     .dyn-btn.open { background: var(--accent); color: #fff; border-color: var(--accent); }
     #dyn-editor-box {
       display: none; flex-direction: column; gap: 6px; padding: 8px; margin-top: 4px;
-      background: #1c222b; border: 1px solid var(--accent); border-radius: 6px;
+      background: var(--sub-surface); border: 1px solid var(--accent); border-radius: 6px;
     }
     #dyn-editor-box.open { display: flex; }
     .dyn-inputs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; font-size: 11px; }
@@ -434,7 +585,7 @@
       display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px;
       background: var(--panel-2); border: 1px solid var(--border); cursor: pointer;
     }
-    .dyn-input-pill.selected { border-color: var(--accent); background: #2c3e5a; }
+    .dyn-input-pill.selected { border-color: var(--accent); background: var(--layer-selected); }
     .tip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
     .tip-btn, .tex-btn {
       font: inherit; font-size: 11px; padding: 6px 4px; border-radius: 4px;
@@ -447,6 +598,38 @@
     }
     .bs-field-row { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 6px; font-size: 12px; }
     .bs-note { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    /* CSP-style setting promotion (eye toggle in Brush Settings -> Brush Options) */
+    .bs-promo-row {
+      display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 6px;
+    }
+    .bs-promo-row.align-top { align-items: start; }
+    .bs-promo-row > .slider-row,
+    .bs-promo-row > .dyn-slider-row { margin-top: 0; }
+    .bs-eye-btn {
+      width: 20px; height: 20px; padding: 0; border-radius: 4px;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; color: var(--muted); border: 1px solid var(--border);
+      cursor: pointer; flex: none; opacity: 0.35;
+      transition: opacity 0.1s, background 0.1s, color 0.1s, border-color 0.1s;
+    }
+    .bs-eye-btn svg { width: 13px; height: 13px; display: block; }
+    .bs-eye-btn:hover { opacity: 0.85; background: var(--panel-hover); color: var(--text); }
+    .bs-eye-btn.promoted {
+      opacity: 1; background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text);
+    }
+    .bs-promo-hint { font-size: 10.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    .bs-promo-hint svg { width: 13px; height: 13px; color: var(--accent-text); flex: none; }
+    .brush-promoted-list { display: flex; flex-direction: column; gap: 5px; }
+    .brush-promoted-list .slider-row { margin-top: 0; }
+    .promo-btn-group { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+    .promo-pill-grid { display: flex; flex-wrap: wrap; gap: 3px; }
+    .promo-pill {
+      font: inherit; font-size: 10.5px; padding: 3px 6px; border-radius: 4px;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer;
+    }
+    .promo-pill:hover { background: var(--panel-hover); }
+    .promo-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .promo-cb-row { display: flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
     .curve-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
     #curve-canvas {
       width: 168px; height: 168px; aspect-ratio: 1 / 1; border: 1px solid var(--border); border-radius: 5px;
@@ -467,14 +650,14 @@
       border: 1px solid var(--border); border-radius: 3px; padding: 0 6px; height: 22px;
     }
     .status-view-controls button { cursor: pointer; }
-    .status-view-controls button:hover:not(:disabled) { background: #3a4352; }
+    .status-view-controls button:hover:not(:disabled) { background: var(--panel-hover); }
     .status-view-controls button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .status-view-controls #angle-input { width: 46px; text-align: center; font-family: ui-monospace, Consolas, monospace; padding: 0 3px; }
     .sb-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
     #about-modal {
       position: fixed; top: 38px; right: 16px; width: 340px; padding: 12px 14px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); display: none; z-index: 90; font-size: 12px; line-height: 1.45;
+      box-shadow: 0 12px 32px var(--shadow-pop); display: none; z-index: 90; font-size: 12px; line-height: 1.45;
     }
     #about-modal.open { display: block; }
     #about-modal h3 { margin: 0 0 6px; font-size: 13px; }
@@ -488,19 +671,19 @@
       width: min(700px, 94vw); max-height: min(82vh, 720px);
       display: flex; flex-direction: column;
       background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65); overflow: hidden;
+      box-shadow: 0 18px 48px var(--shadow-pop); overflow: hidden;
     }
     .shortcuts-header {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 11px 14px; border-bottom: 1px solid var(--border); background: #202630;
+      padding: 11px 14px; border-bottom: 1px solid var(--border); background: var(--tab-inactive);
     }
     .shortcuts-header h3 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
     .shortcuts-badge {
       font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
-      background: rgba(76, 141, 255, 0.18); color: #93c5fd; border: 1px solid rgba(76, 141, 255, 0.4);
+      background: var(--accent-soft); color: var(--accent-text); border: 1px solid rgba(76, 141, 255, 0.4);
     }
     .shortcuts-badge.has-conflict {
-      background: rgba(239, 83, 80, 0.22); color: #fca5a5; border-color: var(--danger);
+      background: rgba(239, 83, 80, 0.22); color: var(--danger-text); border-color: var(--danger);
     }
     .shortcuts-toolbar {
       display: flex; align-items: center; gap: 8px; padding: 8px 14px;
@@ -508,7 +691,7 @@
     }
     #shortcuts-filter {
       flex: 1; height: 28px; padding: 4px 9px; font: inherit; font-size: 12.5px;
-      color: var(--text); background: #191e26; border: 1px solid var(--border); border-radius: 5px;
+      color: var(--text); background: var(--input-bg); border: 1px solid var(--border); border-radius: 5px;
     }
     #shortcuts-filter:focus { outline: none; border-color: var(--accent); }
     .shortcuts-body {
@@ -524,18 +707,18 @@
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       padding: 4px 6px; border-radius: 4px; font-size: 12px;
     }
-    .shortcuts-row:hover { background: rgba(255, 255, 255, 0.04); }
+    .shortcuts-row:hover { background: var(--hover-subtle); }
     .shortcuts-label { color: var(--text); line-height: 1.3; }
     .shortcuts-keys { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
     .kbd-key {
       display: inline-block; padding: 2px 6px; border-radius: 4px;
       font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 600;
-      color: #e2e8f0; background: #181d25; border: 1px solid #485466;
-      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.45); white-space: nowrap;
+      color: var(--kbd-text); background: var(--kbd-bg); border: 1px solid var(--kbd-border);
+      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2); white-space: nowrap;
     }
     .shortcuts-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 24px 0; font-size: 12.5px; }
     .shortcuts-footer {
-      padding: 8px 14px; border-top: 1px solid var(--border); background: #202630;
+      padding: 8px 14px; border-top: 1px solid var(--border); background: var(--tab-inactive);
       font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     #selftest-overlay {
@@ -545,8 +728,8 @@
     }
     .recent-submenu {
       position: fixed; min-width: 260px; max-width: 340px; max-height: 360px; overflow-y: auto;
-      background: #242a34; border: 1px solid var(--border); border-radius: 6px; padding: 4px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); display: none; flex-direction: column; gap: 2px; z-index: 95;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px;
+      box-shadow: 0 10px 28px var(--shadow-pop); display: none; flex-direction: column; gap: 2px; z-index: 95;
     }
     .recent-submenu.open { display: flex; }
     .recent-item {
@@ -554,14 +737,14 @@
       background: transparent; border: none; color: var(--text); text-align: left; cursor: pointer; font-size: 12px; width: 100%;
     }
     .recent-item:hover { background: var(--accent); color: #fff; }
-    .recent-thumb { width: 32px; height: 24px; object-fit: contain; border-radius: 3px; background: #181c22; border: 1px solid var(--border); flex: none; }
+    .recent-thumb { width: 32px; height: 24px; object-fit: contain; border-radius: 3px; background: var(--canvas-bg); border: 1px solid var(--border); flex: none; }
     .recent-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .recovery-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
     .recovery-row {
       display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 6px;
-      background: #1c212a; border: 1px solid var(--border); font-size: 12.5px; cursor: pointer;
+      background: var(--sub-surface); border: 1px solid var(--border); font-size: 12.5px; cursor: pointer;
     }
-    .recovery-row img { width: 44px; height: 34px; object-fit: contain; border-radius: 4px; background: #14171d; border: 1px solid var(--border); flex: none; }
+    .recovery-row img { width: 44px; height: 34px; object-fit: contain; border-radius: 4px; background: var(--canvas-bg); border: 1px solid var(--border); flex: none; }
     .recovery-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
     .recovery-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .recovery-time { font-size: 11px; color: var(--muted); }
@@ -570,8 +753,8 @@
     .vec-badge {
       display: inline-flex; align-items: center; justify-content: center;
       min-width: 16px; height: 16px; padding: 0 3px; border-radius: 3px;
-      background: rgba(249, 115, 22, 0.22); border: 1px solid rgba(249, 115, 22, 0.7);
-      color: #fdba74; font-size: 9.5px; font-weight: 800; letter-spacing: 0.02em; flex: none;
+      background: rgba(249, 115, 22, 0.18); border: 1px solid rgba(249, 115, 22, 0.7);
+      color: var(--vec-badge-text); font-size: 9.5px; font-weight: 800; letter-spacing: 0.02em; flex: none;
     }
     .ref-toggle {
       font: inherit; font-size: 9.5px; font-weight: 700; padding: 1px 4px; height: 17px;
@@ -579,18 +762,18 @@
       border-radius: 3px; cursor: pointer; flex: none;
     }
     .ref-toggle:hover { border-color: var(--border); color: var(--text); }
-    .ref-toggle.on { background: rgba(56, 189, 248, 0.2); border-color: #38bdf8; color: #7dd3fc; }
+    .ref-toggle.on { background: rgba(56, 189, 248, 0.18); border-color: #38bdf8; color: var(--ref-text); }
     .brush-tabs button:disabled { opacity: 0.38; cursor: not-allowed; }
     .vec-eraser-box {
       display: none; flex-direction: column; gap: 5px; margin-top: 4px; padding: 6px 7px;
-      border: 1px solid rgba(249, 115, 22, 0.45); border-radius: 5px; background: rgba(249, 115, 22, 0.07);
+      border: 1px solid rgba(249, 115, 22, 0.45); border-radius: 5px; background: rgba(249, 115, 22, 0.08);
       font-size: 11.5px;
     }
     .vec-eraser-box.visible { display: flex; }
-    .vec-eraser-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #fdba74; }
+    .vec-eraser-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--vec-badge-text); }
     .vec-eraser-modes { display: flex; flex-direction: column; gap: 3px; }
     .vec-eraser-modes label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
-    .vec-eraser-scope-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .vec-eraser-scope-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 3px; border-top: 1px solid var(--border); }
     .vec-eraser-scope-row select { font: inherit; font-size: 11px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; flex: 1; }
   </style>
 </head>
@@ -642,6 +825,7 @@
           <button id="menu-layer-vec-btn" type="button" role="menuitem"><span>New Vector Layer</span></button>
           <button id="menu-layer-group-btn" type="button" role="menuitem"><span>New Group</span></button>
           <button id="menu-layer-dup-btn" type="button" role="menuitem"><span>Duplicate Active</span></button>
+          <button id="menu-layer-merge-btn" type="button" role="menuitem" data-cmd="layer.mergeDown" disabled><span>Merge Down</span><span class="menu-shortcut"></span></button>
           <button id="menu-layer-mask-btn" type="button" role="menuitem"><span>Add / Edit Mask</span></button>
           <button id="menu-layer-clip-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-layer-clip-chk"></span>Clip to Layer Below</span></button>
           <button id="menu-layer-ref-btn" type="button" role="menuitem"><span><span class="menu-check" id="menu-layer-ref-chk"></span>Reference Layer</span></button>
@@ -690,6 +874,10 @@
           <button id="menu-view-paths-btn" type="button" role="menuitem" data-cmd="view.vectorPaths"><span><span class="menu-check" id="menu-view-paths-chk"></span>Show Vector Paths</span><span class="menu-shortcut"></span></button>
           <button id="menu-view-paths-settings-btn" type="button" role="menuitem"><span>Vector Path Settings…</span></button>
           <div class="menu-sep" role="separator"></div>
+          <button id="menu-theme-system-btn" type="button" role="menuitem" data-theme-pref="system"><span><span class="menu-check" id="menu-theme-system-chk"></span>Theme: System</span></button>
+          <button id="menu-theme-light-btn" type="button" role="menuitem" data-theme-pref="light"><span><span class="menu-check" id="menu-theme-light-chk"></span>Theme: Light</span></button>
+          <button id="menu-theme-dark-btn" type="button" role="menuitem" data-theme-pref="dark"><span><span class="menu-check" id="menu-theme-dark-chk"></span>Theme: Dark</span></button>
+          <div class="menu-sep" role="separator"></div>
           <button id="menu-next-doc-btn" type="button" role="menuitem" data-cmd="view.nextDoc"><span>Next Document</span><span class="menu-shortcut"></span></button>
           <button id="menu-prev-doc-btn" type="button" role="menuitem" data-cmd="view.prevDoc"><span>Previous Document</span><span class="menu-shortcut"></span></button>
         </div>
@@ -714,28 +902,7 @@
     </div>
 
     <div class="workspace">
-      <main id="canvas-host" class="canvas-host" data-testid="pen-area" aria-label="Drawing canvas">
-        <canvas id="view-canvas" data-testid="view-canvas"></canvas>
-        <canvas id="overlay-canvas" data-testid="overlay-canvas"></canvas>
-        <div id="mirror-badge" data-testid="mirror-badge"></div>
-        <div id="canvas-notice" data-testid="canvas-notice" role="status" aria-live="polite"></div>
-        <div id="empty-window-overlay" aria-label="No document open">
-          <div class="empty-card">
-            <h2>No document open</h2>
-            <p>Create a new canvas in pixels, open an OpenRaster (<code>.ora</code>) painting, or open an image as a reference.</p>
-            <div class="empty-actions">
-              <button id="empty-new-btn" type="button" class="primary">New Document…</button>
-              <button id="empty-open-btn" type="button">Open…</button>
-            </div>
-            <div id="empty-recent-wrap" style="display:none;margin-top:12px;">
-              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);text-align:left;">Recent Documents</div>
-              <div id="empty-recent-list" class="empty-recent-list"></div>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      <aside id="sidebar" class="sidebar">
+      <aside id="sidebar-left" class="sidebar sidebar-left" aria-label="Tools and color">
         <!-- Unified Tools Selector -->
         <section class="panel-section" id="tools-section" data-panel-id="tools">
           <div class="panel-header">
@@ -745,15 +912,15 @@
           </div>
           <div id="tools-body" class="panel-body">
             <div class="tools-selector" role="toolbar" aria-label="Tools selector">
-              <button type="button" class="tool-sel-btn active" data-tool-group="brush" data-cmd="tool.brush" data-tooltip-base="Brush tool"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.5 3.5a2.1 2.1 0 0 1 2 2L11 15l-3.5 1 1-3.5 10-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 16c-1.8.4-2.5 1.8-3.5 3.5 2.4.3 4.5-.5 5.2-2.2" fill="currentColor"/></svg></span><span>Brush</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="select" data-cmd="tool.select" data-tooltip-base="Selection tools"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 2.4"/></svg></span><span>Select</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="fill" data-cmd="tool.fill" data-tooltip-base="Fill Bucket"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5 L12 5 L18.5 11.5 L11 19 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 3.5 L12.5 6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M19.5 14.5 C20.8 16.4 21 17.8 21 18.4 A1.5 1.5 0 0 1 18 18.4 C18 17.8 18.2 16.4 19.5 14.5 Z" fill="currentColor"/></svg></span><span>Fill</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" data-cmd="tool.eyedropper" data-tooltip-base="Eyedropper"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 9.2 L16.0 5.0 A2.12 2.12 0 1 1 19.0 8.0 L14.8 11.8 Z" fill="currentColor"/><path d="M10.8 7.8 L16.2 13.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12.5 9.5 L5.5 16.5 L4.5 18.5 L3.5 20.5 L5.5 19.5 L7.5 18.5 L14.5 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Pick</span></button>
-              <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" data-cmd="transform.start" data-tooltip-base="Transform selection or layer"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Move</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="shape" data-cmd="tool.shape" data-tooltip-base="Vector / Pixel Shape tools (Line, Polyline, Rect, Ellipse)"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="15.5" cy="15.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Shape</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="object" data-cmd="tool.object" data-tooltip-base="Object tool (select, transform, restyle vector strokes)"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5 L5 19 L9.8 14.8 L13.2 20.5 L15.6 19.2 L12.3 13.6 L18.5 13.2 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span>Object</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="points" data-cmd="tool.points" data-tooltip-base="Control Point tool (move anchors/handles, add/delete, corner, line width)"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 C8 6, 16 6, 20 18" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="6.5" width="5" height="5" fill="currentColor"/><line x1="4" y1="9" x2="20" y2="9" stroke="currentColor" stroke-width="1.3"/><circle cx="4" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span><span>Points</span></button>
-              <button type="button" class="tool-sel-btn" data-tool-group="connect" data-cmd="tool.connect" data-tooltip-base="Connect vector stroke ends by drag gesture"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 15 Q7 9 9.5 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M14.5 12 Q17 15 20.5 9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><line x1="9.5" y1="12" x2="14.5" y2="12" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.2 1.8"/><circle cx="9.5" cy="12" r="2" fill="currentColor"/><circle cx="14.5" cy="12" r="2" fill="currentColor"/></svg></span><span>Join</span></button>
+              <button type="button" class="tool-sel-btn active" data-tool-group="brush" data-cmd="tool.brush" data-tooltip-base="Brush tool" aria-label="Brush tool"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.5 3.5a2.1 2.1 0 0 1 2 2L11 15l-3.5 1 1-3.5 10-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 16c-1.8.4-2.5 1.8-3.5 3.5 2.4.3 4.5-.5 5.2-2.2" fill="currentColor"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="select" data-cmd="tool.select" data-tooltip-base="Selection tools" aria-label="Selection tools"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 2.4"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="fill" data-cmd="tool.fill" data-tooltip-base="Fill Bucket" aria-label="Fill Bucket"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5 L12 5 L18.5 11.5 L11 19 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 3.5 L12.5 6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M19.5 14.5 C20.8 16.4 21 17.8 21 18.4 A1.5 1.5 0 0 1 18 18.4 C18 17.8 18.2 16.4 19.5 14.5 Z" fill="currentColor"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="eyedropper" data-cmd="tool.eyedropper" data-tooltip-base="Eyedropper" aria-label="Eyedropper"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 9.2 L16.0 5.0 A2.12 2.12 0 1 1 19.0 8.0 L14.8 11.8 Z" fill="currentColor"/><path d="M10.8 7.8 L16.2 13.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12.5 9.5 L5.5 16.5 L4.5 18.5 L3.5 20.5 L5.5 19.5 L7.5 18.5 L14.5 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" id="transform-btn" data-tool-group="transform" data-cmd="transform.start" data-tooltip-base="Transform selection or layer" aria-label="Transform"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="shape" data-cmd="tool.shape" data-tooltip-base="Vector / Pixel Shape tools (Line, Polyline, Rect, Ellipse)" aria-label="Shape tools"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="15.5" cy="15.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="object" data-cmd="tool.object" data-tooltip-base="Object tool (select, transform, restyle vector strokes)" aria-label="Object tool"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5 L5 19 L9.8 14.8 L13.2 20.5 L15.6 19.2 L12.3 13.6 L18.5 13.2 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="points" data-cmd="tool.points" data-tooltip-base="Control Point tool (move anchors/handles, add/delete, corner, line width)" aria-label="Control Point tool"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 C8 6, 16 6, 20 18" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="6.5" width="5" height="5" fill="currentColor"/><line x1="4" y1="9" x2="20" y2="9" stroke="currentColor" stroke-width="1.3"/><circle cx="4" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="20" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span></button>
+              <button type="button" class="tool-sel-btn" data-tool-group="connect" data-cmd="tool.connect" data-tooltip-base="Connect vector stroke ends by drag gesture" aria-label="Connect tool"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 15 Q7 9 9.5 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M14.5 12 Q17 15 20.5 9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><line x1="9.5" y1="12" x2="14.5" y2="12" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.2 1.8"/><circle cx="9.5" cy="12" r="2" fill="currentColor"/><circle cx="14.5" cy="12" r="2" fill="currentColor"/></svg></span></button>
             </div>
           </div>
         </section>
@@ -764,38 +931,25 @@
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="tool-options-body">
               <span class="panel-chevron" aria-hidden="true">▾</span><span id="tool-options-title" class="panel-title">Brush Options</span>
             </button>
+            <button id="brush-settings-btn" type="button" class="panel-header-link" title="Open full Brush Settings">Settings…</button>
           </div>
           <div id="tool-options-body" class="panel-body">
 
           <!-- Brush options -->
           <div id="opt-brush" class="opt-pane active">
             <div class="brush-tabs" style="margin-bottom:2px;">
-              <button type="button" class="active" data-brush="round">Round</button>
-              <button type="button" data-brush="airbrush">Air</button>
-              <button type="button" data-brush="pencil">Pencil</button>
-              <button type="button" data-brush="eraser" data-cmd="brush.eraser" data-tooltip-base="Eraser brush">Eraser</button>
-              <button type="button" data-brush="smudge">Smudge</button>
-              <button type="button" data-brush="blender">Blender</button>
+              <button type="button" class="active" data-brush="round" title="Round brush" aria-label="Round brush"><span class="b-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5" fill="currentColor"/></svg></span></button>
+              <button type="button" data-brush="airbrush" title="Airbrush" aria-label="Airbrush"><span class="b-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5 L10 14" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.5 12.5 L11.5 15.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="14" cy="10" r="1.2" fill="currentColor"/><circle cx="17.5" cy="7.5" r="1.35" fill="currentColor"/><circle cx="13.5" cy="6.2" r="1.0" fill="currentColor"/><circle cx="18.2" cy="11.5" r="1.05" fill="currentColor"/><circle cx="20.2" cy="5.2" r="0.95" fill="currentColor"/><circle cx="16.2" cy="4.2" r="0.9" fill="currentColor"/></svg></span></button>
+              <button type="button" data-brush="pencil" title="Pencil" aria-label="Pencil"><span class="b-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 3.6 L20.4 7.2 L8.8 18.8 L4 20 L5.2 15.2 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14.3 6.1 L17.9 9.7" stroke="currentColor" stroke-width="1.6"/><path d="M4 20 L6.8 19.3 L4.7 17.2 Z" fill="currentColor"/></svg></span></button>
+              <button type="button" data-brush="eraser" data-cmd="brush.eraser" data-tooltip-base="Eraser brush" aria-label="Eraser brush"><span class="b-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5 L20.5 10.5 L11.5 19.5 L6.5 19.5 L3.5 16.5 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 9.5 L15.5 15.5" stroke="currentColor" stroke-width="1.7"/><path d="M11.5 19.5 L20.5 19.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span></button>
+              <button type="button" data-brush="smudge" title="Smudge" aria-label="Smudge"><span class="b-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 12 V5.5 a1.5 1.5 0 0 1 3 0 V11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.5 10.2 a1.4 1.4 0 0 1 2.8 0 V12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M15.3 11.2 a1.4 1.4 0 0 1 2.7 0.3 V15 c0 3-2.2 5-5.2 5 H11 c-2.2 0-3.7-1.1-4.8-3.1 L4.8 14.3 a1.4 1.4 0 0 1 2.4-1.4 L9.5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+              <button type="button" data-brush="blender" title="Blender" aria-label="Blender"><span class="b-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 C12 3.5 6.2 10.6 6.2 14.6 A5.8 5.8 0 0 0 17.8 14.6 C17.8 10.6 12 3.5 12 3.5 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.4 14.8 A2.7 2.7 0 0 0 11.8 17.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></button>
             </div>
-            <div id="paint-mode-row" class="mode-row" style="margin-bottom:0;">
-              <label><input type="radio" name="paint-mode" value="paint" checked> Painting</label>
-              <label><input type="radio" name="paint-mode" value="erase"> Erasing</label>
+            <div id="paint-mode-row" class="paint-mode-toggle" role="radiogroup" aria-label="Brush paint or erase mode">
+              <button type="button" class="paint-mode-btn active" data-paint-mode="paint" role="radio" aria-checked="true" title="Paint with current color" aria-label="Paint mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.5 3.5a2.1 2.1 0 0 1 2 2L11 15l-3.5 1 1-3.5 10-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 16c-1.8.4-2.5 1.8-3.5 3.5 2.4.3 4.5-.5 5.2-2.2" fill="currentColor"/></svg></button>
+              <button type="button" class="paint-mode-btn" data-paint-mode="erase" role="radio" aria-checked="false" title="Erase using this brush tip" aria-label="Erase mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5 L20.5 10.5 L11.5 19.5 L6.5 19.5 L3.5 16.5 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 9.5 L15.5 15.5" stroke="currentColor" stroke-width="1.7"/><path d="M11.5 19.5 L20.5 19.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
             </div>
-            <div class="slider-row" style="margin-top:0;">
-              <label for="brush-size-slider">Size</label>
-              <input id="brush-size-slider" type="range" min="1" max="200" step="1" value="16">
-              <input id="brush-size-num" type="number" min="1" max="200" step="1" value="16" aria-label="Brush size">
-            </div>
-            <div class="slider-row" style="margin-top:0;">
-              <label for="brush-op-slider">Opacity</label>
-              <input id="brush-op-slider" type="range" min="1" max="100" step="1" value="100">
-              <input id="brush-op-num" type="number" min="1" max="100" step="1" value="100" aria-label="Brush opacity percent">
-            </div>
-            <div id="airbrush-mode-row" class="mode-row" style="display:none;margin-bottom:0;">
-              <label title="Off by default (paints only while moving). Check to spray continuously while held still.">
-                <input id="airbrush-timed-cb" type="checkbox"> Spray while held still
-              </label>
-            </div>
+            <div id="brush-promoted-list" class="brush-promoted-list" aria-label="Promoted brush settings"></div>
             <div id="vec-eraser-opts" class="vec-eraser-box" aria-label="Vector eraser options">
               <div class="vec-eraser-title">Vector Eraser</div>
               <div class="vec-eraser-modes">
@@ -812,23 +966,22 @@
                 </select>
               </div>
             </div>
-            <button id="brush-settings-btn" type="button" class="panel-btn full" style="margin-top:2px;">Brush settings…</button>
           </div>
 
           <!-- Select options -->
           <div id="opt-select" class="opt-pane">
             <div class="subtool-grid" aria-label="Selection shape">
-              <button type="button" class="subtool-btn active" data-tool="rect" title="Rectangle selection">▭ Rect</button>
-              <button type="button" class="subtool-btn" data-tool="ellipse" title="Ellipse selection">◯ Ellip</button>
-              <button type="button" class="subtool-btn" data-tool="lasso" title="Freehand lasso (non-zero)">⌇ Lasso</button>
-              <button type="button" class="subtool-btn" data-tool="polygon" title="Polygon selection">⬠ Poly</button>
-              <button type="button" class="subtool-btn" data-tool="wand" title="Magic Wand">✦ Wand</button>
+              <button type="button" class="subtool-btn active" data-tool="rect" title="Rectangle selection" aria-label="Rectangle selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 2.4"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-tool="ellipse" title="Ellipse selection" aria-label="Ellipse selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 2.3"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-tool="lasso" title="Freehand lasso (non-zero)" aria-label="Freehand lasso"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 5 C7.5 5 4 7.7 4 11.2 C4 14.3 7.2 16.5 11.8 16.5 C16.5 16.5 20 14.1 20 10.8 C20 7.4 16.8 5 12.5 5 Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.2" cy="16.3" r="1.6" fill="currentColor"/><path d="M9.2 17.5 C9.2 19.6 7.4 20.6 5.5 20.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-tool="polygon" title="Polygon selection" aria-label="Polygon selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,6 18.5,5 19.5,14.5 12,19.5 4.5,14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="6" cy="6" r="1.5" fill="currentColor"/><circle cx="18.5" cy="5" r="1.5" fill="currentColor"/><circle cx="19.5" cy="14.5" r="1.5" fill="currentColor"/><circle cx="12" cy="19.5" r="1.5" fill="currentColor"/><circle cx="4.5" cy="14" r="1.5" fill="currentColor"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-tool="wand" title="Magic Wand" aria-label="Magic Wand"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5 L14.5 9.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16.5 3.5 L17.3 6.2 L20 7 L17.3 7.8 L16.5 10.5 L15.7 7.8 L13 7 L15.7 6.2 Z" fill="currentColor"/><circle cx="11" cy="5" r="1" fill="currentColor"/><circle cx="19.5" cy="12" r="1" fill="currentColor"/></svg></span></button>
             </div>
             <div class="sel-mode-grid" aria-label="Selection combine mode">
-              <button type="button" class="sel-mode-btn active" data-sel-mode="replace">New</button>
-              <button type="button" class="sel-mode-btn" data-sel-mode="add">Add</button>
-              <button type="button" class="sel-mode-btn" data-sel-mode="subtract">Sub</button>
-              <button type="button" class="sel-mode-btn" data-sel-mode="intersect">Int</button>
+              <button type="button" class="sel-mode-btn active" data-sel-mode="replace" title="New selection" aria-label="New selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.2" fill="currentColor"/></svg></span></button>
+              <button type="button" class="sel-mode-btn" data-sel-mode="add" title="Add to selection (Shift)" aria-label="Add to selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="10" height="10" rx="1" fill="currentColor"/><rect x="9.5" y="9.5" width="10" height="10" rx="1" fill="currentColor"/></svg></span></button>
+              <button type="button" class="sel-mode-btn" data-sel-mode="subtract" title="Subtract from selection (Alt)" aria-label="Subtract from selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4.5 H14.5 V9.5 H9.5 V14.5 H4.5 Z" fill="currentColor"/><rect x="9.5" y="9.5" width="10" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></span></button>
+              <button type="button" class="sel-mode-btn" data-sel-mode="intersect" title="Intersect with selection (Shift+Alt)" aria-label="Intersect with selection"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="10" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9.5" y="9.5" width="10" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9.5" y="9.5" width="5" height="5" fill="currentColor"/></svg></span></button>
             </div>
             <div class="opt-row">
               <label><input id="sel-aa-cb" type="checkbox" checked> Anti-alias</label>
@@ -882,7 +1035,7 @@
               <label><input type="radio" name="eyedropper-mode" value="composite" checked> Composite</label>
               <label><input type="radio" name="eyedropper-mode" value="layer"> Current layer</label>
             </div>
-            <div class="bs-note">Tap or drag on the canvas with your pen to pick a colour. Holding <strong>Alt</strong> also picks temporarily while painting.</div>
+            <div class="bs-note">Tap or drag on the canvas with your pen to pick a color. Holding <strong>Alt</strong> also picks temporarily while painting.</div>
           </div>
 
           <!-- Transform options -->
@@ -920,16 +1073,16 @@
 
           <!-- Shape tool options -->
           <div id="opt-shape" class="opt-pane">
-            <div class="subtool-grid" aria-label="Shape kind">
-              <button type="button" class="subtool-btn active" data-shape-kind="line" title="Straight line (Shift snaps 45°)">╱ Line</button>
-              <button type="button" class="subtool-btn" data-shape-kind="polyline" title="Polyline (click points, double-click or Enter to finish)">⌇ Poly</button>
-              <button type="button" class="subtool-btn" data-shape-kind="rect" title="Rectangle (Shift square, Alt from centre)">▭ Rect</button>
-              <button type="button" class="subtool-btn" data-shape-kind="ellipse" title="Ellipse (Shift circle, Alt from centre)">◯ Ellip</button>
+            <div class="subtool-grid cols-4" aria-label="Shape kind">
+              <button type="button" class="subtool-btn active" data-shape-kind="line" title="Straight line (Shift snaps 45°)" aria-label="Straight line"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="19" x2="19" y2="5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="5" cy="19" r="1.8" fill="currentColor"/><circle cx="19" cy="5" r="1.8" fill="currentColor"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-shape-kind="polyline" title="Polyline (click points, double-click or Enter to finish)" aria-label="Polyline"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4,17 9.5,8 15,15 20,6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="17" r="1.6" fill="currentColor"/><circle cx="9.5" cy="8" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/><circle cx="20" cy="6.5" r="1.6" fill="currentColor"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-shape-kind="rect" title="Rectangle (Shift square, Alt from center)" aria-label="Rectangle"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="13" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.9"/></svg></span></button>
+              <button type="button" class="subtool-btn" data-shape-kind="ellipse" title="Ellipse (Shift circle, Alt from center)" aria-label="Ellipse"><span class="t-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="6.2" fill="none" stroke="currentColor" stroke-width="1.9"/></svg></span></button>
             </div>
             <div class="opt-row" id="shape-poly-close-row" style="display:none;">
               <label><input id="shape-poly-closed-cb" type="checkbox"> Close polyline</label>
             </div>
-            <div class="bs-note">Shapes use the active brush &amp; colour. On a vector layer they create ordinary editable strokes; on a pixel layer they paint directly. Hold <strong>Shift</strong> to constrain (45°/square/circle), <strong>Alt</strong> to draw from centre.</div>
+            <div class="bs-note">Shapes use the active brush &amp; color. On a vector layer they create ordinary editable strokes; on a pixel layer they paint directly. Hold <strong>Shift</strong> to constrain (45°/square/circle), <strong>Alt</strong> to draw from center.</div>
           </div>
 
           <!-- Object tool options -->
@@ -939,7 +1092,7 @@
               <label><input type="radio" name="obj-drag-mode" value="rect" checked> Box</label>
               <label><input type="radio" name="obj-drag-mode" value="lasso"> Lasso</label>
             </div>
-            <div id="obj-sel-count" style="font-size:11.5px;color:var(--muted);margin-bottom:4px;">0 strokes selected (tap centre line or drag to select)</div>
+            <div id="obj-sel-count" style="font-size:11.5px;color:var(--muted);margin-bottom:4px;">0 strokes selected (tap center line or drag to select)</div>
             <div class="opt-row">
               <label><input id="obj-scale-width-cb" type="checkbox" checked> Scale line width</label>
             </div>
@@ -963,7 +1116,7 @@
               <input id="obj-op-num" type="number" min="1" max="100" step="1" value="100">
             </div>
             <div class="opt-row" style="margin-top:4px;">
-              <button id="obj-apply-color-btn" type="button" class="panel-btn" title="Apply current foreground colour to selected strokes">Apply FG Colour</button>
+              <button id="obj-apply-color-btn" type="button" class="panel-btn" title="Apply current foreground color to selected strokes">Apply FG Color</button>
               <button id="obj-transform-btn" type="button" class="panel-btn" title="Move / scale / rotate selected strokes">Transform</button>
             </div>
             <div class="opt-row" style="margin-top:4px;padding-top:4px;border-top:1px solid var(--border);">
@@ -1002,50 +1155,80 @@
         <section class="panel-section" id="colour-section" data-panel-id="colour">
           <div class="panel-header">
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="colour-body">
-              <span class="panel-chevron" aria-hidden="true">▾</span><span class="panel-title">Colour</span>
+              <span class="panel-chevron" aria-hidden="true">▾</span><span class="panel-title">Color</span>
             </button>
             <span class="oklch-badge" id="oklch-readout" title="OKLCH perceptual lightness">L 17%</span>
           </div>
           <div id="colour-body" class="panel-body">
             <div class="colour-top-row">
-              <div class="fgbg-stack" title="Foreground / Background colour (press X to swap)">
-                <div id="bg-swatch" class="swatch-bg" title="Background colour (click to swap)"></div>
-                <div id="fg-swatch" class="swatch-fg" title="Foreground colour"></div>
+              <div class="fgbg-stack" title="Foreground / Background color (press X to swap)">
+                <div id="bg-swatch" class="swatch-bg" title="Background color (click to swap)"></div>
+                <div id="fg-swatch" class="swatch-fg" title="Foreground color"></div>
               </div>
               <button id="swap-colour-btn" type="button" class="panel-btn" title="Swap foreground and background (X)">⇄ X</button>
-              <input id="hex-input" type="text" class="colour-hex-input" value="#141a24" aria-label="Hex colour">
+              <input id="hex-input" type="text" class="colour-hex-input" value="#141a24" aria-label="Hex color">
             </div>
             <div class="hsv-picker-row">
-              <canvas id="sv-canvas" aria-label="Saturation and brightness square"></canvas>
-              <canvas id="hue-canvas" aria-label="Hue strip"></canvas>
+              <canvas id="sv-canvas" aria-label="Hue wheel and saturation brightness triangle"></canvas>
             </div>
             <div class="rgb-row">
               <label>R <input id="rgb-r-input" type="number" min="0" max="255" step="1" value="20"></label>
               <label>G <input id="rgb-g-input" type="number" min="0" max="255" step="1" value="26"></label>
               <label>B <input id="rgb-b-input" type="number" min="0" max="255" step="1" value="36"></label>
             </div>
-            <div id="recent-colours" class="recent-row" aria-label="Recent colours"></div>
+            <div class="fav-header" title="Click empty slot to save current color. Click filled slot to pick. Right-click (or Shift/Alt+click) to replace or clear. Drag to reorder.">
+              <span>Favorites</span>
+              <span class="fav-hint">click · right-click · drag</span>
+            </div>
+            <div id="recent-colours" class="recent-row" aria-label="Favorite colors"></div>
+            <div id="fav-drag-ghost" class="fav-drag-ghost" aria-hidden="true"></div>
+            <div id="fav-ctx-menu" class="fav-ctx-menu" role="menu" aria-label="Favorite color slot actions"></div>
           </div>
         </section>
+      </aside>
 
+      <main id="canvas-host" class="canvas-host" data-testid="pen-area" aria-label="Drawing canvas">
+        <canvas id="view-canvas" data-testid="view-canvas"></canvas>
+        <canvas id="overlay-canvas" data-testid="overlay-canvas"></canvas>
+        <div id="mirror-badge" data-testid="mirror-badge"></div>
+        <div id="canvas-notice" data-testid="canvas-notice" role="status" aria-live="polite"></div>
+        <div id="empty-window-overlay" aria-label="No document open">
+          <div class="empty-card">
+            <h2>No document open</h2>
+            <p>Create a new canvas in pixels, open an OpenRaster (<code>.ora</code>) painting, or open an image as a reference.</p>
+            <div class="empty-actions">
+              <button id="empty-new-btn" type="button" class="primary">New Document…</button>
+              <button id="empty-open-btn" type="button">Open…</button>
+            </div>
+            <div id="empty-recent-wrap" style="display:none;margin-top:12px;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);text-align:left;">Recent Documents</div>
+              <div id="empty-recent-list" class="empty-recent-list"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside id="sidebar" class="sidebar sidebar-right" aria-label="Layers">
         <section class="panel-section" id="layers-section" data-panel-id="layers">
           <div class="panel-header">
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="layers-body">
               <span class="panel-chevron" aria-hidden="true">▾</span><span class="panel-title">Layers</span>
             </button>
             <div class="icon-actions">
-              <button id="layer-add-btn" type="button" title="New paint layer above current" aria-label="New layer">+</button>
-              <button id="layer-add-vec-btn" type="button" title="New vector layer above current" aria-label="New vector layer">V+</button>
-              <button id="layer-group-btn" type="button" title="New isolated group containing selected layer" aria-label="New group">📁</button>
               <div class="dropdown-wrap">
-                <button id="layer-adj-btn" type="button" title="New adjustment layer" aria-label="New adjustment">◑</button>
-                <div id="adj-menu" class="dropdown-menu right" style="min-width:170px;">
-                  <button type="button" data-add-adj="invert">Invert</button>
-                  <button type="button" data-add-adj="hsl">Hue / Saturation / Lightness</button>
-                  <button type="button" data-add-adj="levels">Levels</button>
+                <button id="layer-adj-btn" type="button" title="Add layer, vector layer, group, adjustment, or mask" aria-label="Add layer" aria-haspopup="menu" aria-expanded="false">+ ▾</button>
+                <div id="adj-menu" class="dropdown-menu menu-dropdown right" role="menu" aria-label="Add layer menu" style="min-width:196px;">
+                  <button id="layer-add-btn" type="button" role="menuitem"><span>New Paint Layer</span></button>
+                  <button id="layer-add-vec-btn" type="button" role="menuitem"><span>New Vector Layer</span></button>
+                  <button id="layer-group-btn" type="button" role="menuitem"><span>New Group</span></button>
+                  <div class="menu-sep" role="separator"></div>
+                  <button type="button" role="menuitem" data-add-adj="hsl"><span>Adjustment: Hue / Sat / Light</span></button>
+                  <button type="button" role="menuitem" data-add-adj="levels"><span>Adjustment: Levels</span></button>
+                  <button type="button" role="menuitem" data-add-adj="invert"><span>Adjustment: Invert</span></button>
+                  <div class="menu-sep" role="separator"></div>
+                  <button id="layer-mask-btn" type="button" role="menuitem"><span>Add / Edit Layer Mask</span></button>
                 </div>
               </div>
-              <button id="layer-mask-btn" type="button" title="Add white mask to selected layer/group/adjustment" aria-label="Add mask">◐</button>
               <button id="layer-dup-btn" type="button" title="Duplicate selected layer or group" aria-label="Duplicate">⧉</button>
               <button id="layer-clear-btn" type="button" title="Clear active layer or reset mask to white" aria-label="Clear">Clr</button>
               <button id="layer-del-btn" type="button" title="Delete selected layer or group" aria-label="Delete">🗑</button>
@@ -1053,9 +1236,7 @@
           </div>
           <div id="layers-body" class="panel-body">
 
-          <div id="layers-list" class="layers-list" role="listbox" aria-label="Layers tree"></div>
-
-          <div class="layer-controls-bar">
+          <div class="layer-top-bar">
             <div class="blend-clip-row">
               <div class="blend-dropdown-wrap">
                 <button id="blend-menu-btn" type="button" class="panel-btn" aria-haspopup="listbox" aria-expanded="false">
@@ -1071,7 +1252,11 @@
               <input id="layer-opacity-slider" type="range" min="0" max="100" step="1" value="100">
               <input id="layer-opacity-num" type="number" min="0" max="100" step="1" value="100" aria-label="Layer opacity percent">
             </div>
+          </div>
 
+          <div id="layers-list" class="layers-list" role="listbox" aria-label="Layers tree"></div>
+
+          <div class="layer-controls-bar">
             <div class="paint-target-row">
               <span style="color:var(--muted);">Painting on:</span>
               <div class="target-pills">
@@ -1092,6 +1277,7 @@
           </div>
         </section>
       </aside>
+      <div id="layer-ctx-menu" class="layer-ctx-menu" role="menu" aria-label="Layer actions"></div>
     </div>
 
     <div id="brush-settings-backdrop">
@@ -1106,6 +1292,10 @@
         <div class="preview-box" title="Stroke Corpus recording rendered live with this brush's engine">
           <canvas id="brush-preview-canvas" width="420" height="68"></canvas>
         </div>
+        <div class="bs-promo-hint">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12 C4.6 7.5 8.1 5.5 12 5.5 C15.9 5.5 19.4 7.5 21.8 12 C19.4 16.5 15.9 18.5 12 18.5 C8.1 18.5 4.6 16.5 2.2 12 Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+          <span>Click the eye icon next to any setting to show or hide it in Brush Options.</span>
+        </div>
         <div class="bs-body">
           <nav class="bs-cats" aria-label="Brush setting categories">
             <button type="button" class="bs-cat-btn active" data-bs-cat="shape">Shape</button>
@@ -1113,34 +1303,34 @@
             <button type="button" class="bs-cat-btn" data-bs-cat="texture">Texture</button>
             <button type="button" class="bs-cat-btn" data-bs-cat="stroke">Stroke</button>
             <button type="button" class="bs-cat-btn" data-bs-cat="smudge">Smudge</button>
-            <button type="button" class="bs-cat-btn" data-bs-cat="stabiliser">Stabiliser</button>
+            <button type="button" class="bs-cat-btn" data-bs-cat="stabiliser">Stabilizer</button>
             <button type="button" class="bs-cat-btn" data-bs-cat="symmetry">Symmetry</button>
           </nav>
           <div class="bs-pane">
             <!-- Shape -->
             <div class="bs-cat-section active" data-bs-section="shape">
-              <div class="dyn-slider-row"><label for="bs-size">Size px</label><input id="bs-size" type="range" min="1" max="200" step="1" value="16"><input id="bs-size-num" type="number" min="1" max="200" step="1" value="16"><button type="button" class="dyn-btn" data-dyn-setting="size" title="Dynamics for Size">◐</button></div>
-              <div class="dyn-slider-row"><label for="bs-opacity">Opacity</label><input id="bs-opacity" type="range" min="1" max="100" step="1" value="100"><input id="bs-opacity-num" type="number" min="1" max="100" step="1" value="100"><button type="button" class="dyn-btn" data-dyn-setting="opacity" title="Dynamics for Opacity">◐</button></div>
-              <div class="dyn-slider-row"><label for="bs-flow">Flow %</label><input id="bs-flow" type="range" min="1" max="100" step="1" value="100"><input id="bs-flow-num" type="number" min="1" max="100" step="1" value="100"><button type="button" class="dyn-btn" data-dyn-setting="flow" title="Dynamics for Flow">◐</button></div>
-              <div class="slider-row"><label for="bs-hardness">Hardness</label><input id="bs-hardness" type="range" min="0" max="100" step="1" value="100"><input id="bs-hardness-num" type="number" min="0" max="100" step="1" value="100"></div>
-              <div class="slider-row"><label for="bs-spacing">Spacing %</label><input id="bs-spacing" type="range" min="5" max="100" step="1" value="15"><input id="bs-spacing-num" type="number" min="5" max="100" step="1" value="15"></div>
-              <div class="slider-row"><label for="bs-minw">Min width</label><input id="bs-minw" type="range" min="0" max="20" step="0.5" value="1.5"><input id="bs-minw-num" type="number" min="0" max="20" step="0.5" value="1.5"></div>
-              <label id="bs-airbrush-timed-row" style="display:none;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+              <div class="dyn-slider-row" data-bs-row="size"><label for="bs-size">Size px</label><input id="bs-size" type="range" min="1" max="200" step="1" value="16"><input id="bs-size-num" type="number" min="1" max="200" step="1" value="16"><button type="button" class="dyn-btn" data-dyn-setting="size" title="Dynamics for Size">◐</button></div>
+              <div class="dyn-slider-row" data-bs-row="opacity"><label for="bs-opacity">Opacity</label><input id="bs-opacity" type="range" min="1" max="100" step="1" value="100"><input id="bs-opacity-num" type="number" min="1" max="100" step="1" value="100"><button type="button" class="dyn-btn" data-dyn-setting="opacity" title="Dynamics for Opacity">◐</button></div>
+              <div class="dyn-slider-row" data-bs-row="flow"><label for="bs-flow">Flow %</label><input id="bs-flow" type="range" min="1" max="100" step="1" value="100"><input id="bs-flow-num" type="number" min="1" max="100" step="1" value="100"><button type="button" class="dyn-btn" data-dyn-setting="flow" title="Dynamics for Flow">◐</button></div>
+              <div class="slider-row" data-bs-row="hardness"><label for="bs-hardness">Hardness</label><input id="bs-hardness" type="range" min="0" max="100" step="1" value="100"><input id="bs-hardness-num" type="number" min="0" max="100" step="1" value="100"></div>
+              <div class="slider-row" data-bs-row="spacing"><label for="bs-spacing">Spacing %</label><input id="bs-spacing" type="range" min="5" max="100" step="1" value="15"><input id="bs-spacing-num" type="number" min="5" max="100" step="1" value="15"></div>
+              <div class="slider-row" data-bs-row="minWidth"><label for="bs-minw">Min width</label><input id="bs-minw" type="range" min="0" max="20" step="0.5" value="1.5"><input id="bs-minw-num" type="number" min="0" max="20" step="0.5" value="1.5"></div>
+              <label id="bs-airbrush-timed-row" data-bs-row="airbrushTimed" style="display:none;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
                 <input id="bs-airbrush-timed" type="checkbox"> Spray while held still
               </label>
-              <div id="bs-rate-row" class="slider-row"><label for="bs-rate">Rate Hz</label><input id="bs-rate" type="range" min="10" max="120" step="5" value="60"><input id="bs-rate-num" type="number" min="10" max="120" step="5" value="60"></div>
+              <div id="bs-rate-row" class="slider-row" data-bs-row="rateHz"><label for="bs-rate">Rate Hz</label><input id="bs-rate" type="range" min="10" max="120" step="5" value="60"><input id="bs-rate-num" type="number" min="10" max="120" step="5" value="60"></div>
             </div>
 
             <!-- Tip -->
             <div class="bs-cat-section" data-bs-section="tip">
-              <div class="tip-grid" id="bs-tip-grid">
+              <div class="tip-grid" id="bs-tip-grid" data-bs-row="tip" data-bs-align="top">
                 <button type="button" class="tip-btn active" data-tip="round">Round</button>
                 <button type="button" class="tip-btn" data-tip="chisel">Chisel</button>
                 <button type="button" class="tip-btn" data-tip="bristle">Bristle</button>
                 <button type="button" class="tip-btn" data-tip="charcoal">Charcoal</button>
                 <button type="button" class="tip-btn" data-tip="lopsided">Lopsided</button>
               </div>
-              <div class="bs-field-row">
+              <div class="bs-field-row" data-bs-row="angleMode">
                 <label for="bs-angle-mode">Angle from</label>
                 <select id="bs-angle-mode" class="bs-select">
                   <option value="fixed">Fixed angle</option>
@@ -1148,54 +1338,54 @@
                   <option value="tilt">Pen tilt direction</option>
                 </select>
               </div>
-              <div class="dyn-slider-row"><label for="bs-angle">Angle °</label><input id="bs-angle" type="range" min="-180" max="180" step="1" value="0"><input id="bs-angle-num" type="number" min="-180" max="180" step="1" value="0"><button type="button" class="dyn-btn" data-dyn-setting="angle" title="Dynamics for Angle">◐</button></div>
-              <div class="dyn-slider-row"><label for="bs-scatter">Scatter px</label><input id="bs-scatter" type="range" min="0" max="80" step="1" value="0"><input id="bs-scatter-num" type="number" min="0" max="80" step="1" value="0"><button type="button" class="dyn-btn" data-dyn-setting="scatter" title="Dynamics for Scatter">◐</button></div>
+              <div class="dyn-slider-row" data-bs-row="angleDeg"><label for="bs-angle">Angle °</label><input id="bs-angle" type="range" min="-180" max="180" step="1" value="0"><input id="bs-angle-num" type="number" min="-180" max="180" step="1" value="0"><button type="button" class="dyn-btn" data-dyn-setting="angle" title="Dynamics for Angle">◐</button></div>
+              <div class="dyn-slider-row" data-bs-row="scatter"><label for="bs-scatter">Scatter px</label><input id="bs-scatter" type="range" min="0" max="80" step="1" value="0"><input id="bs-scatter-num" type="number" min="0" max="80" step="1" value="0"><button type="button" class="dyn-btn" data-dyn-setting="scatter" title="Dynamics for Scatter">◐</button></div>
               <div class="bs-note">Tips are backward-sampled with bilinear filtering; tilt angle turns through the view.</div>
             </div>
 
             <!-- Texture -->
             <div class="bs-cat-section" data-bs-section="texture">
-              <div class="tip-grid" id="bs-tex-grid">
+              <div class="tip-grid" id="bs-tex-grid" data-bs-row="texture" data-bs-align="top">
                 <button type="button" class="tex-btn active" data-tex="none">None</button>
                 <button type="button" class="tex-btn" data-tex="paper">Paper</button>
                 <button type="button" class="tex-btn" data-tex="canvas">Canvas</button>
                 <button type="button" class="tex-btn" data-tex="stipple">Stipple</button>
               </div>
-              <div class="slider-row"><label for="bs-tex-str">Strength %</label><input id="bs-tex-str" type="range" min="0" max="100" step="1" value="0"><input id="bs-tex-str-num" type="number" min="0" max="100" step="1" value="0"></div>
-              <div class="slider-row"><label for="bs-tex-scale">Scale</label><input id="bs-tex-scale" type="range" min="0.5" max="4" step="0.1" value="1"><input id="bs-tex-scale-num" type="number" min="0.5" max="4" step="0.1" value="1"></div>
+              <div class="slider-row" data-bs-row="textureStrength"><label for="bs-tex-str">Strength %</label><input id="bs-tex-str" type="range" min="0" max="100" step="1" value="0"><input id="bs-tex-str-num" type="number" min="0" max="100" step="1" value="0"></div>
+              <div class="slider-row" data-bs-row="textureScale"><label for="bs-tex-scale">Scale</label><input id="bs-tex-scale" type="range" min="0.5" max="4" step="0.1" value="1"><input id="bs-tex-scale-num" type="number" min="0.5" max="4" step="0.1" value="1"></div>
               <div class="bs-note">Textures are fixed to the document and stay put when panning, zooming, or turning the view.</div>
             </div>
 
             <!-- Stroke -->
             <div class="bs-cat-section" data-bs-section="stroke">
-              <div class="slider-row"><label for="bs-pos-smooth">Pos smth</label><input id="bs-pos-smooth" type="range" min="0" max="95" step="1" value="0"><input id="bs-pos-smooth-num" type="number" min="0" max="95" step="1" value="0"></div>
-              <div class="slider-row"><label for="bs-pres-smooth">Pres smth</label><input id="bs-pres-smooth" type="range" min="0" max="95" step="1" value="0"><input id="bs-pres-smooth-num" type="number" min="0" max="95" step="1" value="0"></div>
-              <div class="slider-row"><label for="bs-taper">Taper px</label><input id="bs-taper" type="range" min="0" max="120" step="1" value="0"><input id="bs-taper-num" type="number" min="0" max="120" step="1" value="0"></div>
+              <div class="slider-row" data-bs-row="positionSmoothing"><label for="bs-pos-smooth">Pos smth</label><input id="bs-pos-smooth" type="range" min="0" max="95" step="1" value="0"><input id="bs-pos-smooth-num" type="number" min="0" max="95" step="1" value="0"></div>
+              <div class="slider-row" data-bs-row="pressureSmoothing"><label for="bs-pres-smooth">Pres smth</label><input id="bs-pres-smooth" type="range" min="0" max="95" step="1" value="0"><input id="bs-pres-smooth-num" type="number" min="0" max="95" step="1" value="0"></div>
+              <div class="slider-row" data-bs-row="taper"><label for="bs-taper">Taper px</label><input id="bs-taper" type="range" min="0" max="120" step="1" value="0"><input id="bs-taper-num" type="number" min="0" max="120" step="1" value="0"></div>
             </div>
 
             <!-- Smudge / Blender -->
             <div class="bs-cat-section" data-bs-section="smudge">
-              <div class="dyn-slider-row"><label for="bs-strength">Strength %</label><input id="bs-strength" type="range" min="0" max="100" step="1" value="70"><input id="bs-strength-num" type="number" min="0" max="100" step="1" value="70"><button type="button" class="dyn-btn" data-dyn-setting="strength" title="Dynamics for Smudge Strength">◐</button></div>
-              <div class="slider-row"><label for="bs-length">Length %</label><input id="bs-length" type="range" min="0" max="98" step="1" value="78"><input id="bs-length-num" type="number" min="0" max="98" step="1" value="78"></div>
-              <div class="slider-row"><label for="bs-color-rate">Colour %</label><input id="bs-color-rate" type="range" min="0" max="100" step="1" value="0"><input id="bs-color-rate-num" type="number" min="0" max="100" step="1" value="0"></div>
-              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+              <div class="dyn-slider-row" data-bs-row="strength"><label for="bs-strength">Strength %</label><input id="bs-strength" type="range" min="0" max="100" step="1" value="70"><input id="bs-strength-num" type="number" min="0" max="100" step="1" value="70"><button type="button" class="dyn-btn" data-dyn-setting="strength" title="Dynamics for Smudge Strength">◐</button></div>
+              <div class="slider-row" data-bs-row="length"><label for="bs-length">Length %</label><input id="bs-length" type="range" min="0" max="98" step="1" value="78"><input id="bs-length-num" type="number" min="0" max="98" step="1" value="78"></div>
+              <div class="slider-row" data-bs-row="colorRate"><label for="bs-color-rate">Color %</label><input id="bs-color-rate" type="range" min="0" max="100" step="1" value="0"><input id="bs-color-rate-num" type="number" min="0" max="100" step="1" value="0"></div>
+              <label data-bs-row="sampleAll" style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
                 <input id="bs-sample-all" type="checkbox"> Sample all visible layers
               </label>
-              <div class="bs-note">Smudge mixes premultiplied RGBA directly on the current layer (or mask). Colour % &gt; 0 blends in foreground paint (Blender).</div>
+              <div class="bs-note">Smudge mixes premultiplied RGBA directly on the current layer (or mask). Color % &gt; 0 blends in foreground paint (Blender).</div>
             </div>
 
-            <!-- Stabiliser (shared across brushes) -->
+            <!-- Stabilizer (shared across brushes) -->
             <div class="bs-cat-section" data-bs-section="stabiliser">
-              <div class="slider-row"><label for="bs-stab-len">String px</label><input id="bs-stab-len" type="range" min="0" max="80" step="1" value="0"><input id="bs-stab-len-num" type="number" min="0" max="80" step="1" value="0"></div>
-              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+              <div class="slider-row" data-bs-row="stabLen"><label for="bs-stab-len">String px</label><input id="bs-stab-len" type="range" min="0" max="80" step="1" value="0"><input id="bs-stab-len-num" type="number" min="0" max="80" step="1" value="0"></div>
+              <label data-bs-row="stabCatchup" style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
                 <input id="bs-stab-catchup" type="checkbox" checked> Catch up to pen-up point (default on)
               </label>
-              <div class="bs-note">Pulled-string stabiliser measured in screen pixels so it feels identical at every zoom. Shared by all brushes.</div>
+              <div class="bs-note">Pulled-string stabilizer measured in screen pixels so it feels identical at every zoom. Shared by all brushes.</div>
             </div>
 
             <!-- Symmetry (shared across brushes) -->
             <div class="bs-cat-section" data-bs-section="symmetry">
-              <div class="bs-field-row">
+              <div class="bs-field-row" data-bs-row="symMode">
                 <label for="bs-sym-mode">Mode</label>
                 <select id="bs-sym-mode" class="bs-select">
                   <option value="off">Off</option>
@@ -1205,9 +1395,9 @@
                   <option value="radial">Radial</option>
                 </select>
               </div>
-              <div class="slider-row"><label for="bs-sym-radial">Radial N</label><input id="bs-sym-radial" type="range" min="2" max="12" step="1" value="6"><input id="bs-sym-radial-num" type="number" min="2" max="12" step="1" value="6"></div>
-              <button id="bs-sym-center-btn" type="button" class="panel-btn">Reset axis to canvas centre</button>
-              <div class="bs-note">Axes live in document space, turn with the view, and can be dragged via the centre handle on canvas.</div>
+              <div class="slider-row" data-bs-row="symRadial"><label for="bs-sym-radial">Radial N</label><input id="bs-sym-radial" type="range" min="2" max="12" step="1" value="6"><input id="bs-sym-radial-num" type="number" min="2" max="12" step="1" value="6"></div>
+              <button id="bs-sym-center-btn" data-bs-row="symCenter" type="button" class="panel-btn">Reset axis to canvas center</button>
+              <div class="bs-note">Axes live in document space, turn with the view, and can be dragged via the center handle on canvas.</div>
             </div>
 
             <!-- Shared Inline Dynamics & Curve Editor (opens when clicking any ◐ button) -->
@@ -1242,8 +1432,8 @@
       </div>
       <ul>
         <li><strong>Shapes as ordinary strokes:</strong> Line, Polyline, Rectangle, and Ellipse create ordinary cubic Bézier strokes on vector layers (and paint directly on pixel layers), so every vector eraser, Control Point, Object, Connect, Simplify, and Fill tool works on them identically.</li>
-        <li><strong>Object &amp; Control Point editing:</strong> Object picks by centre line (tap, box, or lasso), transforms sharply with optional <em>Scale line width</em>, and restyles colour/size/opacity/brush keeping each stroke's seed. Control Point moves anchors/handles locally (only adjacent segments redraw), inserts anchors via exact de Casteljau, deletes/refits, toggles corners, and adjusts per-anchor line width.</li>
-        <li><strong>Connect, Simplify &amp; Fill up to vector path:</strong> Connect works both by drag gesture and by picking two explicit end anchors in crowded linework (joining with a straight segment, editable afterwards). Simplify refits selected strokes within a pixel tolerance. Fill up to vector path stops at 4-connected centre-line walls (never leaks through scattered ink) and includes the path under ink to eliminate halos.</li>
+        <li><strong>Object &amp; Control Point editing:</strong> Object picks by center line (tap, box, or lasso), transforms sharply with optional <em>Scale line width</em>, and restyles color/size/opacity/brush keeping each stroke's seed. Control Point moves anchors/handles locally (only adjacent segments redraw), inserts anchors via exact de Casteljau, deletes/refits, toggles corners, and adjusts per-anchor line width.</li>
+        <li><strong>Connect, Simplify &amp; Fill up to vector path:</strong> Connect works both by drag gesture and by picking two explicit end anchors in crowded linework (joining with a straight segment, editable afterwards). Simplify refits selected strokes within a pixel tolerance. Fill up to vector path stops at 4-connected center-line walls (never leaks through scattered ink) and includes the path under ink to eliminate halos.</li>
         <li><strong>Known limitations (5B):</strong> Connect joins with a straight segment (reshape with Control Point tool); Pinch/Redraw brushes, pixel-to-vector tracing, boolean shape ops, text, and vector fills/gradients are out of scope; touch ignored.</li>
       </ul>
     </div>
@@ -1279,8 +1469,8 @@
             <div class="nd-bg-radios">
               <label><input type="radio" name="nd-bg" value="white" checked> White</label>
               <label><input type="radio" name="nd-bg" value="transparent"> Transparent</label>
-              <label><input type="radio" name="nd-bg" value="colour"> Colour</label>
-              <input id="nd-bg-color" type="color" value="#ffffff" aria-label="Background colour">
+              <label><input type="radio" name="nd-bg" value="colour"> Color</label>
+              <input id="nd-bg-color" type="color" value="#ffffff" aria-label="Background color">
             </div>
           </div>
           <div id="nd-error" class="modal-error" role="alert"></div>
@@ -1380,7 +1570,7 @@
             <input id="vpath-show-cb" type="checkbox"> Show vector paths overlay
           </label>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <label for="vpath-color-input">Path colour</label>
+            <label for="vpath-color-input">Path color</label>
             <div style="display:flex;align-items:center;gap:6px;">
               <input id="vpath-color-input" type="color" value="#ff5a1f" style="width:44px;height:26px;padding:0;border:1px solid var(--border);background:transparent;cursor:pointer;">
               <button id="vpath-color-reset-btn" type="button" class="panel-btn">Default</button>

@@ -137,7 +137,9 @@
   const menuLayerVecBtn = document.getElementById('menu-layer-vec-btn');
   const menuLayerGroupBtn = document.getElementById('menu-layer-group-btn');
   const menuLayerDupBtn = document.getElementById('menu-layer-dup-btn');
+  const menuLayerMergeBtn = document.getElementById('menu-layer-merge-btn');
   const menuLayerMaskBtn = document.getElementById('menu-layer-mask-btn');
+  const layerCtxMenu = document.getElementById('layer-ctx-menu');
   const menuLayerClipBtn = document.getElementById('menu-layer-clip-btn');
   const menuLayerClipChk = document.getElementById('menu-layer-clip-chk');
   const menuLayerRefBtn = document.getElementById('menu-layer-ref-btn');
@@ -147,6 +149,62 @@
   const menuViewPathsBtn = document.getElementById('menu-view-paths-btn');
   const menuViewPathsChk = document.getElementById('menu-view-paths-chk');
   const menuViewPathsSettingsBtn = document.getElementById('menu-view-paths-settings-btn');
+  const menuThemeBtns = document.querySelectorAll('[data-theme-pref]');
+  const menuThemeChks = {
+    system: document.getElementById('menu-theme-system-chk'),
+    light: document.getElementById('menu-theme-light-chk'),
+    dark: document.getElementById('menu-theme-dark-chk')
+  };
+
+  // ==================== THEME (SYSTEM / LIGHT / DARK) ====================
+  const THEME_STORAGE_KEY = 'pen-web-app-theme-v1';
+  const themeMediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  let themePreference = 'system';
+  let canvasSurroundColor = '#181c22';
+
+  function loadThemePreference() {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
+    } catch (_) {}
+    return 'system';
+  }
+
+  function resolveTheme(pref) {
+    if (pref === 'light' || pref === 'dark') return pref;
+    return (themeMediaQuery && !themeMediaQuery.matches) ? 'light' : 'dark';
+  }
+
+  function syncThemeMenuChecks() {
+    if (menuThemeChks.system) menuThemeChks.system.textContent = themePreference === 'system' ? '✓' : '';
+    if (menuThemeChks.light) menuThemeChks.light.textContent = themePreference === 'light' ? '✓' : '';
+    if (menuThemeChks.dark) menuThemeChks.dark.textContent = themePreference === 'dark' ? '✓' : '';
+  }
+
+  function applyTheme(pref, persist, rerender) {
+    if (pref === 'system' || pref === 'light' || pref === 'dark') themePreference = pref;
+    if (persist) {
+      try { window.localStorage.setItem(THEME_STORAGE_KEY, themePreference); } catch (_) {}
+    }
+    const resolved = resolveTheme(themePreference);
+    document.documentElement.setAttribute('data-theme', resolved);
+    canvasSurroundColor = resolved === 'light' ? '#d4dbe4' : '#181c22';
+    syncThemeMenuChecks();
+    if (rerender !== false) {
+      try { renderViewFull(); } catch (_) {}
+    }
+  }
+
+  menuThemeBtns.forEach(btn => btn.addEventListener('click', () => {
+    const pref = btn.getAttribute('data-theme-pref');
+    applyTheme(pref, true, true);
+  }));
+  if (themeMediaQuery) {
+    const onSystemThemeChange = () => { if (themePreference === 'system') applyTheme('system', false, true); };
+    if (typeof themeMediaQuery.addEventListener === 'function') themeMediaQuery.addEventListener('change', onSystemThemeChange);
+    else if (typeof themeMediaQuery.addListener === 'function') themeMediaQuery.addListener(onSystemThemeChange);
+  }
+  applyTheme(loadThemePreference(), false, false);
   const layerAddVecBtn = document.getElementById('layer-add-vec-btn');
   const vecEraserOpts = document.getElementById('vec-eraser-opts');
   const vecEraserModeRadios = document.querySelectorAll('input[name="vec-eraser-mode"]');
@@ -225,14 +283,9 @@
 
   const brushButtons = document.querySelectorAll('[data-brush]');
   const paintModeRow = document.getElementById('paint-mode-row');
-  const paintModeRadios = document.querySelectorAll('input[name="paint-mode"]');
+  const paintModeBtns = document.querySelectorAll('.paint-mode-btn');
   const eyedropperRadios = document.querySelectorAll('input[name="eyedropper-mode"]');
-  const brushSizeSlider = document.getElementById('brush-size-slider');
-  const brushSizeNum = document.getElementById('brush-size-num');
-  const brushOpSlider = document.getElementById('brush-op-slider');
-  const brushOpNum = document.getElementById('brush-op-num');
-  const airbrushModeRow = document.getElementById('airbrush-mode-row');
-  const airbrushTimedCb = document.getElementById('airbrush-timed-cb');
+  const brushPromotedList = document.getElementById('brush-promoted-list');
   const brushSettingsBtn = document.getElementById('brush-settings-btn');
 
   const bsBackdrop = document.getElementById('brush-settings-backdrop');
@@ -319,12 +372,12 @@
   const oklchReadout = document.getElementById('oklch-readout');
   const svCanvas = document.getElementById('sv-canvas');
   const svCtx = svCanvas.getContext('2d');
-  const hueCanvas = document.getElementById('hue-canvas');
-  const hueCtx = hueCanvas.getContext('2d');
   const rgbRInput = document.getElementById('rgb-r-input');
   const rgbGInput = document.getElementById('rgb-g-input');
   const rgbBInput = document.getElementById('rgb-b-input');
   const recentColoursEl = document.getElementById('recent-colours');
+  const favDragGhost = document.getElementById('fav-drag-ghost');
+  const favCtxMenu = document.getElementById('fav-ctx-menu');
 
   // Stage 3A Layers DOM
   const layersListEl = document.getElementById('layers-list');
@@ -1182,6 +1235,327 @@
     syncBrushControls();
   });
 
+  // ==================== CSP-STYLE PROMOTABLE BRUSH SETTINGS (EYE TOGGLE) ====================
+  const BRUSH_PROMOTED_STORAGE_KEY = 'pen-web-app-brush-promoted-v1';
+  const EYE_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12 C4.6 7.5 8.1 5.5 12 5.5 C15.9 5.5 19.4 7.5 21.8 12 C19.4 16.5 15.9 18.5 12 18.5 C8.1 18.5 4.6 16.5 2.2 12 Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>';
+
+  function resetSymmetryAxisToCenter() {
+    if (!doc) return;
+    symmetryState.axisX = doc.width * 0.5;
+    symmetryState.axisY = doc.height * 0.5;
+    if (activeSession) {
+      activeSession.symmetryAxis.x = symmetryState.axisX;
+      activeSession.symmetryAxis.y = symmetryState.axisY;
+    }
+    drawPersistentOverlay();
+  }
+
+  const PROMOTABLE_SETTINGS = [
+    // Shape
+    { key: 'size', kind: 'slider', label: 'Size', min: 1, max: 200, step: 1, sliderId: 'brush-size-slider', numId: 'brush-size-num',
+      get: cfg => Math.round(cfg.size),
+      set: (cfg, v) => { cfg.size = v; updateViewControls(); } },
+    { key: 'opacity', kind: 'slider', label: 'Opacity', min: 1, max: 100, step: 1, sliderId: 'brush-op-slider', numId: 'brush-op-num',
+      get: cfg => Math.round((cfg.opacity !== undefined ? cfg.opacity : 1) * 100),
+      set: (cfg, v) => { cfg.opacity = v / 100; } },
+    { key: 'flow', kind: 'slider', label: 'Flow %', min: 1, max: 100, step: 1,
+      get: cfg => Math.round((cfg.flow !== undefined ? cfg.flow : 1) * 100),
+      set: (cfg, v) => { cfg.flow = v / 100; } },
+    { key: 'hardness', kind: 'slider', label: 'Hardness', min: 0, max: 100, step: 1,
+      get: cfg => Math.round((cfg.hardness !== undefined ? cfg.hardness : 1) * 100),
+      set: (cfg, v) => { cfg.hardness = v / 100; } },
+    { key: 'spacing', kind: 'slider', label: 'Spacing %', min: 5, max: 100, step: 1,
+      get: cfg => Math.round((cfg.spacing || 0.15) * 100),
+      set: (cfg, v) => { cfg.spacing = v / 100; } },
+    { key: 'minWidth', kind: 'slider', label: 'Min width', min: 0, max: 20, step: 0.5,
+      get: cfg => cfg.minWidth || 0,
+      set: (cfg, v) => { cfg.minWidth = v; } },
+    { key: 'airbrushTimed', kind: 'checkbox', label: 'Spray while held still', cbId: 'airbrush-timed-cb',
+      title: 'Off by default (paints only while moving). Check to spray continuously while held still.',
+      visibleFor: cfg => cfg.id === 'airbrush',
+      get: cfg => Boolean(cfg.airbrushTimed),
+      set: (cfg, v) => { setAirbrushTimed(v); } },
+    { key: 'rateHz', kind: 'slider', label: 'Rate Hz', min: 10, max: 120, step: 5,
+      visibleFor: cfg => cfg.id === 'airbrush' && Boolean(cfg.airbrushTimed),
+      get: cfg => cfg.rateHz || 60,
+      set: (cfg, v) => { cfg.rateHz = v; } },
+    // Tip
+    { key: 'tip', kind: 'buttons', label: 'Tip',
+      options: [['round', 'Round'], ['chisel', 'Chisel'], ['bristle', 'Bristle'], ['charcoal', 'Charcoal'], ['lopsided', 'Lopsided']],
+      get: cfg => cfg.tip || 'round',
+      set: (cfg, v) => { cfg.tip = v; } },
+    { key: 'angleMode', kind: 'select', label: 'Angle from',
+      options: [['fixed', 'Fixed angle'], ['stroke', 'Stroke direction'], ['tilt', 'Pen tilt direction']],
+      get: cfg => cfg.angleMode || 'fixed',
+      set: (cfg, v) => { cfg.angleMode = v; } },
+    { key: 'angleDeg', kind: 'slider', label: 'Angle °', min: -180, max: 180, step: 1,
+      get: cfg => Math.round(cfg.angleDeg || 0),
+      set: (cfg, v) => { cfg.angleDeg = v; } },
+    { key: 'scatter', kind: 'slider', label: 'Scatter', min: 0, max: 80, step: 1,
+      get: cfg => Math.round(cfg.scatter || 0),
+      set: (cfg, v) => { cfg.scatter = v; } },
+    // Texture
+    { key: 'texture', kind: 'buttons', label: 'Texture',
+      options: [['none', 'None'], ['paper', 'Paper'], ['canvas', 'Canvas'], ['stipple', 'Stipple']],
+      get: cfg => cfg.texture || 'none',
+      set: (cfg, v) => {
+        cfg.texture = v;
+        if (v !== 'none' && !(cfg.textureStrength > 0)) cfg.textureStrength = 0.5;
+        if (v === 'none') cfg.textureStrength = 0;
+      } },
+    { key: 'textureStrength', kind: 'slider', label: 'Tex str %', min: 0, max: 100, step: 1,
+      get: cfg => Math.round((cfg.textureStrength || 0) * 100),
+      set: (cfg, v) => { cfg.textureStrength = v / 100; } },
+    { key: 'textureScale', kind: 'slider', label: 'Tex scale', min: 0.5, max: 4, step: 0.1,
+      get: cfg => Number((cfg.textureScale || 1).toFixed(1)),
+      set: (cfg, v) => { cfg.textureScale = v; } },
+    // Stroke
+    { key: 'positionSmoothing', kind: 'slider', label: 'Pos smth', min: 0, max: 95, step: 1,
+      get: cfg => Math.round((cfg.positionSmoothing || 0) * 100),
+      set: (cfg, v) => { cfg.positionSmoothing = v / 100; } },
+    { key: 'pressureSmoothing', kind: 'slider', label: 'Pres smth', min: 0, max: 95, step: 1,
+      get: cfg => Math.round((cfg.pressureSmoothing || 0) * 100),
+      set: (cfg, v) => { cfg.pressureSmoothing = v / 100; } },
+    { key: 'taper', kind: 'slider', label: 'Taper px', min: 0, max: 120, step: 1,
+      get: cfg => cfg.taper || 0,
+      set: (cfg, v) => { cfg.taper = v; } },
+    // Smudge / Blender
+    { key: 'strength', kind: 'slider', label: 'Strength', min: 0, max: 100, step: 1,
+      get: cfg => Math.round((cfg.strength !== undefined ? cfg.strength : 0.7) * 100),
+      set: (cfg, v) => { cfg.strength = v / 100; } },
+    { key: 'length', kind: 'slider', label: 'Length %', min: 0, max: 98, step: 1,
+      get: cfg => Math.round((cfg.length !== undefined ? cfg.length : 0.78) * 100),
+      set: (cfg, v) => { cfg.length = v / 100; } },
+    { key: 'colorRate', kind: 'slider', label: 'Color %', min: 0, max: 100, step: 1,
+      get: cfg => Math.round((cfg.colorRate || 0) * 100),
+      set: (cfg, v) => { cfg.colorRate = v / 100; } },
+    { key: 'sampleAll', kind: 'checkbox', label: 'Sample all visible layers',
+      get: cfg => Boolean(cfg.sampleAll),
+      set: (cfg, v) => { cfg.sampleAll = Boolean(v); } },
+    // Stabilizer (shared)
+    { key: 'stabLen', kind: 'slider', label: 'Stabilizer', min: 0, max: 80, step: 1,
+      get: () => Math.round(stabiliserState.lengthPx),
+      set: (_cfg, v) => { stabiliserState.lengthPx = v; updateViewControls(); } },
+    { key: 'stabCatchup', kind: 'checkbox', label: 'Catch up to pen-up point',
+      get: () => Boolean(stabiliserState.catchUp),
+      set: (_cfg, v) => { stabiliserState.catchUp = Boolean(v); } },
+    // Symmetry (shared)
+    { key: 'symMode', kind: 'select', label: 'Symmetry',
+      options: [['off', 'Off'], ['mirror-h', 'Mirror left–right'], ['mirror-v', 'Mirror top–bottom'], ['both', 'Both (4 copies)'], ['radial', 'Radial']],
+      get: () => symmetryState.mode,
+      set: (_cfg, v) => { symmetryState.mode = v; drawPersistentOverlay(); updateViewControls(); } },
+    { key: 'symRadial', kind: 'slider', label: 'Radial N', min: 2, max: 12, step: 1,
+      get: () => symmetryState.radialCount,
+      set: (_cfg, v) => { symmetryState.radialCount = Math.round(v); drawPersistentOverlay(); updateViewControls(); } },
+    { key: 'symCenter', kind: 'action', label: 'Reset symmetry axis',
+      run: () => resetSymmetryAxisToCenter() }
+  ];
+
+  const PROMOTABLE_BY_KEY = new Map(PROMOTABLE_SETTINGS.map(d => [d.key, d]));
+
+  function defaultPromotedKeysForBrush(brushId) {
+    return brushId === 'airbrush' ? ['size', 'opacity', 'airbrushTimed'] : ['size', 'opacity'];
+  }
+
+  const promotedByBrush = (function loadPromotedState() {
+    const map = {};
+    let saved = null;
+    try {
+      const raw = global.localStorage && global.localStorage.getItem(BRUSH_PROMOTED_STORAGE_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) {}
+    Object.keys(brushConfigs).forEach(bid => {
+      const arr = (saved && Array.isArray(saved[bid])) ? saved[bid].filter(k => PROMOTABLE_BY_KEY.has(k)) : defaultPromotedKeysForBrush(bid);
+      map[bid] = new Set(arr);
+    });
+    return map;
+  })();
+
+  function savePromotedState() {
+    try {
+      if (!global.localStorage) return;
+      const obj = {};
+      Object.keys(promotedByBrush).forEach(bid => { obj[bid] = Array.from(promotedByBrush[bid]); });
+      global.localStorage.setItem(BRUSH_PROMOTED_STORAGE_KEY, JSON.stringify(obj));
+    } catch (_) {}
+  }
+
+  function getPromotedSet(brushId) {
+    if (!promotedByBrush[brushId]) promotedByBrush[brushId] = new Set(defaultPromotedKeysForBrush(brushId));
+    return promotedByBrush[brushId];
+  }
+
+  const promoWrapByKey = new Map();
+  const eyeBtnByKey = new Map();
+  let lastPromotedSig = '';
+  let promotedUpdaters = [];
+
+  (function mountBrushPromotionEyes() {
+    if (!bsPanel) return;
+    const rows = Array.from(bsPanel.querySelectorAll('[data-bs-row]'));
+    for (const row of rows) {
+      const key = row.getAttribute('data-bs-row');
+      if (!PROMOTABLE_BY_KEY.has(key)) continue;
+      const wrap = document.createElement('div');
+      wrap.className = 'bs-promo-row' + (row.getAttribute('data-bs-align') === 'top' ? ' align-top' : '');
+      const eyeBtn = document.createElement('button');
+      eyeBtn.type = 'button';
+      eyeBtn.className = 'bs-eye-btn';
+      eyeBtn.setAttribute('data-promote', key);
+      eyeBtn.innerHTML = EYE_ICON_SVG;
+      eyeBtn.addEventListener('click', () => {
+        const set = getPromotedSet(currentBrushId);
+        if (set.has(key)) set.delete(key);
+        else set.add(key);
+        savePromotedState();
+        syncBrushControls();
+      });
+      row.parentNode.insertBefore(wrap, row);
+      wrap.appendChild(eyeBtn);
+      wrap.appendChild(row);
+      promoWrapByKey.set(key, wrap);
+      eyeBtnByKey.set(key, eyeBtn);
+    }
+  })();
+
+  function syncPromotionEyeStates() {
+    const set = getPromotedSet(currentBrushId);
+    eyeBtnByKey.forEach((btn, key) => {
+      const on = set.has(key);
+      btn.classList.toggle('promoted', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const def = PROMOTABLE_BY_KEY.get(key);
+      const name = def ? def.label : key;
+      btn.title = on ? `${name}: shown in Brush Options (click to hide)` : `${name}: hidden in Brush Options (click to promote)`;
+      btn.setAttribute('aria-label', btn.title);
+    });
+  }
+
+  function buildPromotedControl(def) {
+    if (def.kind === 'slider') {
+      const row = document.createElement('div');
+      row.className = 'slider-row';
+      const lbl = document.createElement('label');
+      lbl.textContent = def.label;
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = String(def.min); slider.max = String(def.max); slider.step = String(def.step);
+      const num = document.createElement('input');
+      num.type = 'number';
+      num.min = String(def.min); num.max = String(def.max); num.step = String(def.step);
+      num.setAttribute('aria-label', def.label);
+      if (def.sliderId) { slider.id = def.sliderId; lbl.htmlFor = def.sliderId; }
+      if (def.numId) num.id = def.numId;
+      bindPairedControl(slider, num, v => {
+        def.set(activeBrushConfig(), v);
+        syncBrushControls();
+      });
+      row.appendChild(lbl); row.appendChild(slider); row.appendChild(num);
+      return {
+        el: row,
+        update: cfg => {
+          const val = String(def.get(cfg));
+          slider.value = val;
+          if (document.activeElement !== num) num.value = val;
+        }
+      };
+    }
+    if (def.kind === 'checkbox') {
+      const lbl = document.createElement('label');
+      lbl.className = 'promo-cb-row';
+      if (def.title) lbl.title = def.title;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      if (def.cbId) cb.id = def.cbId;
+      cb.addEventListener('change', () => {
+        def.set(activeBrushConfig(), cb.checked);
+        syncBrushControls();
+      });
+      lbl.appendChild(cb);
+      lbl.appendChild(document.createTextNode(' ' + def.label));
+      return {
+        el: lbl,
+        update: cfg => { cb.checked = Boolean(def.get(cfg)); }
+      };
+    }
+    if (def.kind === 'select') {
+      const row = document.createElement('div');
+      row.className = 'opt-row';
+      const lbl = document.createElement('label');
+      lbl.textContent = def.label;
+      const sel = document.createElement('select');
+      for (const [val, txt] of def.options) {
+        const opt = document.createElement('option');
+        opt.value = val; opt.textContent = txt;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener('change', () => {
+        def.set(activeBrushConfig(), sel.value);
+        syncBrushControls();
+      });
+      row.appendChild(lbl); row.appendChild(sel);
+      return {
+        el: row,
+        update: cfg => { sel.value = String(def.get(cfg)); }
+      };
+    }
+    if (def.kind === 'buttons') {
+      const wrap = document.createElement('div');
+      wrap.className = 'promo-btn-group';
+      const head = document.createElement('span');
+      head.textContent = def.label;
+      const grid = document.createElement('div');
+      grid.className = 'promo-pill-grid';
+      const btns = [];
+      for (const [val, txt] of def.options) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'promo-pill';
+        b.textContent = txt;
+        b.addEventListener('click', () => {
+          def.set(activeBrushConfig(), val);
+          syncBrushControls();
+        });
+        grid.appendChild(b);
+        btns.push([val, b]);
+      }
+      wrap.appendChild(head); wrap.appendChild(grid);
+      return {
+        el: wrap,
+        update: cfg => {
+          const cur = String(def.get(cfg));
+          for (const [val, b] of btns) b.classList.toggle('active', val === cur);
+        }
+      };
+    }
+    // kind === 'action'
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'panel-btn';
+    btn.textContent = def.label;
+    btn.addEventListener('click', () => def.run());
+    return { el: btn, update: () => {} };
+  }
+
+  function syncPromotedBrushControls() {
+    if (!brushPromotedList) return;
+    const cfg = activeBrushConfig();
+    const set = getPromotedSet(currentBrushId);
+    const activeDefs = PROMOTABLE_SETTINGS.filter(d => set.has(d.key) && (!d.visibleFor || d.visibleFor(cfg)));
+    const sig = currentBrushId + ':' + activeDefs.map(d => d.key).join(',');
+    if (sig !== lastPromotedSig) {
+      lastPromotedSig = sig;
+      brushPromotedList.textContent = '';
+      promotedUpdaters = [];
+      for (const def of activeDefs) {
+        const built = buildPromotedControl(def);
+        brushPromotedList.appendChild(built.el);
+        promotedUpdaters.push(built.update);
+      }
+    }
+    for (let i = 0; i < promotedUpdaters.length; i++) promotedUpdaters[i](cfg);
+  }
+
   function syncBrushControls() {
     const cfg = activeBrushConfig();
     const activeLay = doc ? doc.getActiveLayer() : null;
@@ -1196,53 +1570,83 @@
       else if (bid === 'blender') b.title = 'Blender brush';
       b.classList.toggle('active', bid === currentBrushId);
     });
-    paintModeRow.style.display = (cfg.id === 'eraser' || cfg.isSmudge) ? 'none' : 'flex';
+    paintModeRow.style.display = (cfg.id === 'eraser' || cfg.isSmudge) ? 'none' : 'inline-flex';
+    paintModeBtns.forEach(btn => {
+      const on = (btn.getAttribute('data-paint-mode') === 'erase') === eraseMode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-checked', String(on));
+    });
     const showVecEraser = isVecTarget && (cfg.id === 'eraser' || (!cfg.isSmudge && eraseMode));
     if (vecEraserOpts) {
       vecEraserOpts.classList.toggle('visible', showVecEraser);
       if (vecEraserScopeRow) vecEraserScopeRow.style.display = (vecEraserMode === 'intersection') ? 'flex' : 'none';
     }
-    brushSizeSlider.value = brushSizeNum.value = bsSize.value = bsSizeNum.value = String(Math.round(cfg.size));
+    bsSize.value = String(Math.round(cfg.size));
+    if (document.activeElement !== bsSizeNum) bsSizeNum.value = String(Math.round(cfg.size));
     const opPct = Math.round((cfg.opacity !== undefined ? cfg.opacity : 1) * 100);
-    brushOpSlider.value = brushOpNum.value = bsOpacity.value = bsOpacityNum.value = String(opPct);
+    bsOpacity.value = String(opPct);
+    if (document.activeElement !== bsOpacityNum) bsOpacityNum.value = String(opPct);
     bsTitle.textContent = cfg.label.toUpperCase() + ': SETTINGS';
 
-    bsFlow.value = bsFlowNum.value = String(Math.round((cfg.flow !== undefined ? cfg.flow : 1) * 100));
-    bsHardness.value = bsHardnessNum.value = String(Math.round((cfg.hardness !== undefined ? cfg.hardness : 1) * 100));
-    bsSpacing.value = bsSpacingNum.value = String(Math.round((cfg.spacing || 0.15) * 100));
-    bsMinw.value = bsMinwNum.value = String(cfg.minWidth || 0);
+    bsFlow.value = String(Math.round((cfg.flow !== undefined ? cfg.flow : 1) * 100));
+    if (document.activeElement !== bsFlowNum) bsFlowNum.value = bsFlow.value;
+    bsHardness.value = String(Math.round((cfg.hardness !== undefined ? cfg.hardness : 1) * 100));
+    if (document.activeElement !== bsHardnessNum) bsHardnessNum.value = bsHardness.value;
+    bsSpacing.value = String(Math.round((cfg.spacing || 0.15) * 100));
+    if (document.activeElement !== bsSpacingNum) bsSpacingNum.value = bsSpacing.value;
+    bsMinw.value = String(cfg.minWidth || 0);
+    if (document.activeElement !== bsMinwNum) bsMinwNum.value = bsMinw.value;
     const isAir = cfg.id === 'airbrush';
     const airTimed = Boolean(cfg.airbrushTimed);
-    airbrushModeRow.style.display = isAir ? 'flex' : 'none';
-    airbrushTimedCb.checked = airTimed;
-    bsAirbrushTimedRow.style.display = isAir ? 'flex' : 'none';
+    const airTimedWrap = promoWrapByKey.get('airbrushTimed');
+    if (airTimedWrap) airTimedWrap.style.display = isAir ? 'grid' : 'none';
+    bsAirbrushTimedRow.style.display = 'flex';
     bsAirbrushTimed.checked = airTimed;
-    bsRateRow.style.display = (isAir && airTimed) ? 'grid' : 'none';
-    if (isAir) bsRate.value = bsRateNum.value = String(cfg.rateHz || 60);
+    const rateWrap = promoWrapByKey.get('rateHz');
+    if (rateWrap) rateWrap.style.display = (isAir && airTimed) ? 'grid' : 'none';
+    bsRateRow.style.display = 'grid';
+    if (isAir) {
+      bsRate.value = String(cfg.rateHz || 60);
+      if (document.activeElement !== bsRateNum) bsRateNum.value = bsRate.value;
+    }
 
     bsTipBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tip') === (cfg.tip || 'round')));
     bsAngleMode.value = cfg.angleMode || 'fixed';
-    bsAngle.value = bsAngleNum.value = String(Math.round(cfg.angleDeg || 0));
-    bsScatter.value = bsScatterNum.value = String(Math.round(cfg.scatter || 0));
+    bsAngle.value = String(Math.round(cfg.angleDeg || 0));
+    if (document.activeElement !== bsAngleNum) bsAngleNum.value = bsAngle.value;
+    bsScatter.value = String(Math.round(cfg.scatter || 0));
+    if (document.activeElement !== bsScatterNum) bsScatterNum.value = bsScatter.value;
 
     bsTexBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tex') === (cfg.texture || 'none')));
-    bsTexStr.value = bsTexStrNum.value = String(Math.round((cfg.textureStrength || 0) * 100));
-    bsTexScale.value = bsTexScaleNum.value = String(Number((cfg.textureScale || 1).toFixed(1)));
+    bsTexStr.value = String(Math.round((cfg.textureStrength || 0) * 100));
+    if (document.activeElement !== bsTexStrNum) bsTexStrNum.value = bsTexStr.value;
+    bsTexScale.value = String(Number((cfg.textureScale || 1).toFixed(1)));
+    if (document.activeElement !== bsTexScaleNum) bsTexScaleNum.value = bsTexScale.value;
 
-    bsPosSmooth.value = bsPosSmoothNum.value = String(Math.round((cfg.positionSmoothing || 0) * 100));
-    bsPresSmooth.value = bsPresSmoothNum.value = String(Math.round((cfg.pressureSmoothing || 0) * 100));
-    bsTaper.value = bsTaperNum.value = String(cfg.taper || 0);
+    bsPosSmooth.value = String(Math.round((cfg.positionSmoothing || 0) * 100));
+    if (document.activeElement !== bsPosSmoothNum) bsPosSmoothNum.value = bsPosSmooth.value;
+    bsPresSmooth.value = String(Math.round((cfg.pressureSmoothing || 0) * 100));
+    if (document.activeElement !== bsPresSmoothNum) bsPresSmoothNum.value = bsPresSmooth.value;
+    bsTaper.value = String(cfg.taper || 0);
+    if (document.activeElement !== bsTaperNum) bsTaperNum.value = bsTaper.value;
 
-    bsStrength.value = bsStrengthNum.value = String(Math.round((cfg.strength !== undefined ? cfg.strength : 0.7) * 100));
-    bsLength.value = bsLengthNum.value = String(Math.round((cfg.length !== undefined ? cfg.length : 0.78) * 100));
-    bsColorRate.value = bsColorRateNum.value = String(Math.round((cfg.colorRate || 0) * 100));
+    bsStrength.value = String(Math.round((cfg.strength !== undefined ? cfg.strength : 0.7) * 100));
+    if (document.activeElement !== bsStrengthNum) bsStrengthNum.value = bsStrength.value;
+    bsLength.value = String(Math.round((cfg.length !== undefined ? cfg.length : 0.78) * 100));
+    if (document.activeElement !== bsLengthNum) bsLengthNum.value = bsLength.value;
+    bsColorRate.value = String(Math.round((cfg.colorRate || 0) * 100));
+    if (document.activeElement !== bsColorRateNum) bsColorRateNum.value = bsColorRate.value;
     bsSampleAll.checked = Boolean(cfg.sampleAll);
 
-    bsStabLen.value = bsStabLenNum.value = String(Math.round(stabiliserState.lengthPx));
+    bsStabLen.value = String(Math.round(stabiliserState.lengthPx));
+    if (document.activeElement !== bsStabLenNum) bsStabLenNum.value = bsStabLen.value;
     bsStabCatchup.checked = Boolean(stabiliserState.catchUp);
     bsSymMode.value = symmetryState.mode;
-    bsSymRadial.value = bsSymRadialNum.value = String(symmetryState.radialCount);
+    bsSymRadial.value = String(symmetryState.radialCount);
+    if (document.activeElement !== bsSymRadialNum) bsSymRadialNum.value = bsSymRadial.value;
 
+    syncPromotionEyeStates();
+    syncPromotedBrushControls();
     renderDynEditor();
     if (bsBackdrop.classList.contains('open')) renderBrushPreview();
     updateViewControls();
@@ -1255,7 +1659,10 @@
     syncBrushControls();
   }
   function closeBrushSettings() { bsBackdrop.classList.remove('open'); }
-  brushSettingsBtn.addEventListener('click', () => openBrushSettings());
+  brushSettingsBtn.addEventListener('click', () => {
+    if (bsBackdrop.classList.contains('open')) closeBrushSettings();
+    else openBrushSettings();
+  });
   bsCloseBtn.addEventListener('click', closeBrushSettings);
   bsBackdrop.addEventListener('pointerdown', ev => { if (ev.target === bsBackdrop) { ev.preventDefault(); ev.stopPropagation(); suppressPaintUntilUp = true; closeBrushSettings(); } });
   bsPanel.addEventListener('pointerdown', ev => ev.stopPropagation());
@@ -1269,30 +1676,28 @@
       slider.value = num.value = String(val); onChange(val);
     });
   }
-  bindPairedControl(brushSizeSlider, brushSizeNum, v => { activeBrushConfig().size = v; bsSize.value = bsSizeNum.value = String(v); if (bsBackdrop.classList.contains('open')) renderBrushPreview(); updateViewControls(); });
-  bindPairedControl(brushOpSlider, brushOpNum, v => { activeBrushConfig().opacity = v / 100; bsOpacity.value = bsOpacityNum.value = String(v); if (bsBackdrop.classList.contains('open')) renderBrushPreview(); });
-  bindPairedControl(bsSize, bsSizeNum, v => { activeBrushConfig().size = v; brushSizeSlider.value = brushSizeNum.value = String(v); renderBrushPreview(); updateViewControls(); });
-  bindPairedControl(bsOpacity, bsOpacityNum, v => { activeBrushConfig().opacity = v / 100; brushOpSlider.value = brushOpNum.value = String(v); renderBrushPreview(); });
-  bindPairedControl(bsFlow, bsFlowNum, v => { activeBrushConfig().flow = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsHardness, bsHardnessNum, v => { activeBrushConfig().hardness = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsSpacing, bsSpacingNum, v => { activeBrushConfig().spacing = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsMinw, bsMinwNum, v => { activeBrushConfig().minWidth = v; renderBrushPreview(); });
-  bindPairedControl(bsRate, bsRateNum, v => { activeBrushConfig().rateHz = v; renderBrushPreview(); });
+  bindPairedControl(bsSize, bsSizeNum, v => { activeBrushConfig().size = v; syncPromotedBrushControls(); renderBrushPreview(); updateViewControls(); });
+  bindPairedControl(bsOpacity, bsOpacityNum, v => { activeBrushConfig().opacity = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsFlow, bsFlowNum, v => { activeBrushConfig().flow = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsHardness, bsHardnessNum, v => { activeBrushConfig().hardness = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsSpacing, bsSpacingNum, v => { activeBrushConfig().spacing = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsMinw, bsMinwNum, v => { activeBrushConfig().minWidth = v; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsRate, bsRateNum, v => { activeBrushConfig().rateHz = v; syncPromotedBrushControls(); renderBrushPreview(); });
   function setAirbrushTimed(val) {
     brushConfigs.airbrush.airbrushTimed = Boolean(val);
-    airbrushTimedCb.checked = brushConfigs.airbrush.airbrushTimed;
     bsAirbrushTimed.checked = brushConfigs.airbrush.airbrushTimed;
-    bsRateRow.style.display = (currentBrushId === 'airbrush' && brushConfigs.airbrush.airbrushTimed) ? 'grid' : 'none';
+    const rateWrap = promoWrapByKey.get('rateHz');
+    if (rateWrap) rateWrap.style.display = (currentBrushId === 'airbrush' && brushConfigs.airbrush.airbrushTimed) ? 'grid' : 'none';
+    syncPromotedBrushControls();
     if (bsBackdrop.classList.contains('open')) renderBrushPreview();
     updateViewControls();
   }
-  airbrushTimedCb.addEventListener('change', () => setAirbrushTimed(airbrushTimedCb.checked));
   bsAirbrushTimed.addEventListener('change', () => setAirbrushTimed(bsAirbrushTimed.checked));
 
   bsTipBtns.forEach(b => b.addEventListener('click', () => { activeBrushConfig().tip = b.getAttribute('data-tip'); syncBrushControls(); }));
-  bsAngleMode.addEventListener('change', () => { activeBrushConfig().angleMode = bsAngleMode.value; renderBrushPreview(); });
-  bindPairedControl(bsAngle, bsAngleNum, v => { activeBrushConfig().angleDeg = v; renderBrushPreview(); });
-  bindPairedControl(bsScatter, bsScatterNum, v => { activeBrushConfig().scatter = v; renderBrushPreview(); });
+  bsAngleMode.addEventListener('change', () => { activeBrushConfig().angleMode = bsAngleMode.value; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsAngle, bsAngleNum, v => { activeBrushConfig().angleDeg = v; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsScatter, bsScatterNum, v => { activeBrushConfig().scatter = v; syncPromotedBrushControls(); renderBrushPreview(); });
 
   bsTexBtns.forEach(b => b.addEventListener('click', () => {
     const id = b.getAttribute('data-tex');
@@ -1302,86 +1707,487 @@
     if (id === 'none') cfg.textureStrength = 0;
     syncBrushControls();
   }));
-  bindPairedControl(bsTexStr, bsTexStrNum, v => { activeBrushConfig().textureStrength = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsTexScale, bsTexScaleNum, v => { activeBrushConfig().textureScale = v; renderBrushPreview(); });
+  bindPairedControl(bsTexStr, bsTexStrNum, v => { activeBrushConfig().textureStrength = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsTexScale, bsTexScaleNum, v => { activeBrushConfig().textureScale = v; syncPromotedBrushControls(); renderBrushPreview(); });
 
-  bindPairedControl(bsPosSmooth, bsPosSmoothNum, v => { activeBrushConfig().positionSmoothing = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsPresSmooth, bsPresSmoothNum, v => { activeBrushConfig().pressureSmoothing = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsTaper, bsTaperNum, v => { activeBrushConfig().taper = v; renderBrushPreview(); });
+  bindPairedControl(bsPosSmooth, bsPosSmoothNum, v => { activeBrushConfig().positionSmoothing = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsPresSmooth, bsPresSmoothNum, v => { activeBrushConfig().pressureSmoothing = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsTaper, bsTaperNum, v => { activeBrushConfig().taper = v; syncPromotedBrushControls(); renderBrushPreview(); });
 
-  bindPairedControl(bsStrength, bsStrengthNum, v => { activeBrushConfig().strength = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsLength, bsLengthNum, v => { activeBrushConfig().length = v / 100; renderBrushPreview(); });
-  bindPairedControl(bsColorRate, bsColorRateNum, v => { activeBrushConfig().colorRate = v / 100; renderBrushPreview(); });
-  bsSampleAll.addEventListener('change', () => { activeBrushConfig().sampleAll = bsSampleAll.checked; });
+  bindPairedControl(bsStrength, bsStrengthNum, v => { activeBrushConfig().strength = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsLength, bsLengthNum, v => { activeBrushConfig().length = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bindPairedControl(bsColorRate, bsColorRateNum, v => { activeBrushConfig().colorRate = v / 100; syncPromotedBrushControls(); renderBrushPreview(); });
+  bsSampleAll.addEventListener('change', () => { activeBrushConfig().sampleAll = bsSampleAll.checked; syncPromotedBrushControls(); });
 
-  bindPairedControl(bsStabLen, bsStabLenNum, v => { stabiliserState.lengthPx = v; renderBrushPreview(); updateViewControls(); });
-  bsStabCatchup.addEventListener('change', () => { stabiliserState.catchUp = bsStabCatchup.checked; renderBrushPreview(); });
+  bindPairedControl(bsStabLen, bsStabLenNum, v => { stabiliserState.lengthPx = v; syncPromotedBrushControls(); renderBrushPreview(); updateViewControls(); });
+  bsStabCatchup.addEventListener('change', () => { stabiliserState.catchUp = bsStabCatchup.checked; syncPromotedBrushControls(); renderBrushPreview(); });
 
-  bsSymMode.addEventListener('change', () => { symmetryState.mode = bsSymMode.value; drawPersistentOverlay(); updateViewControls(); });
-  bindPairedControl(bsSymRadial, bsSymRadialNum, v => { symmetryState.radialCount = Math.round(v); drawPersistentOverlay(); updateViewControls(); });
-  bsSymCenterBtn.addEventListener('click', () => {
-    if (!doc) return;
-    symmetryState.axisX = doc.width * 0.5; symmetryState.axisY = doc.height * 0.5;
-    if (activeSession) { activeSession.symmetryAxis.x = symmetryState.axisX; activeSession.symmetryAxis.y = symmetryState.axisY; }
-    drawPersistentOverlay();
-  });
+  bsSymMode.addEventListener('change', () => { symmetryState.mode = bsSymMode.value; syncPromotedBrushControls(); drawPersistentOverlay(); updateViewControls(); });
+  bindPairedControl(bsSymRadial, bsSymRadialNum, v => { symmetryState.radialCount = Math.round(v); syncPromotedBrushControls(); drawPersistentOverlay(); updateViewControls(); });
+  bsSymCenterBtn.addEventListener('click', () => resetSymmetryAxisToCenter());
 
-  // ==================== CUSTOM HSV COLOUR PICKER ====================
-  let svDragging = false, hueDragging = false;
+  // ==================== CLIP STUDIO-STYLE HSV COLOR WHEEL (HUE RING + SV TRIANGLE) ====================
+  const WHEEL_HUE_OFFSET_DEG = -150; // H=0° (Red) at 10 o'clock, Yellow at 12 o'clock, Blue at 6 o'clock (matches CSP)
+  const SQRT3_OVER_2 = 0.8660254037844386;
+  let wheelDragZone = null; // 'ring' | 'tri' | null
+  let wheelRingCache = null, wheelRingCacheSide = 0;
+  let wheelTriCache = null, wheelTriCacheSide = 0, wheelTriCacheHue = -1;
+  let wheelTriScratch = null;
+
+  function getWheelGeom(side) {
+    const cx = side * 0.5;
+    const cy = side * 0.5;
+    const outerR = side * 0.482;
+    const ringW = side * 0.095;
+    const innerR = outerR - ringW;
+    const triR = innerR - Math.max(3, side * 0.025);
+    const xLeft = cx - 0.5 * triR;
+    const xRight = cx + triR;
+    const hHalf = SQRT3_OVER_2 * triR;
+    return {
+      side, cx, cy, outerR, ringW, innerR, triR,
+      C: { x: xRight, y: cy },               // Pure Hue (right tip)
+      W: { x: xLeft, y: cy - hHalf },        // Pure White (top-left)
+      K: { x: xLeft, y: cy + hHalf },        // Pure Black (bottom-left)
+      xLeft, hHalf
+    };
+  }
+
+  function pointToTriBary(x, y, g) {
+    const wC = (x - g.xLeft) / (1.5 * g.triR);
+    const yNorm = (y - g.cy) / g.hHalf;
+    const wW = 0.5 * (1 - wC - yNorm);
+    const wK = 0.5 * (1 - wC + yNorm);
+    return { wC, wW, wK };
+  }
+
+  function projectPointToSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+    const qx = ax + dx * t, qy = ay + dy * t;
+    const ex = px - qx, ey = py - qy;
+    return { x: qx, y: qy, d2: ex * ex + ey * ey };
+  }
+
+  function clampPointToTriBary(px, py, g) {
+    let b = pointToTriBary(px, py, g);
+    if (b.wC >= 0 && b.wW >= 0 && b.wK >= 0) return b;
+    const pCW = projectPointToSegment(px, py, g.C.x, g.C.y, g.W.x, g.W.y);
+    const pWK = projectPointToSegment(px, py, g.W.x, g.W.y, g.K.x, g.K.y);
+    const pKC = projectPointToSegment(px, py, g.K.x, g.K.y, g.C.x, g.C.y);
+    let best = pCW;
+    if (pWK.d2 < best.d2) best = pWK;
+    if (pKC.d2 < best.d2) best = pKC;
+    b = pointToTriBary(best.x, best.y, g);
+    const wC = Math.max(0, b.wC), wW = Math.max(0, b.wW), wK = Math.max(0, b.wK);
+    const sum = wC + wW + wK;
+    return sum > 1e-9 ? { wC: wC / sum, wW: wW / sum, wK: wK / sum } : { wC: 0, wW: 0, wK: 1 };
+  }
+
+  function ensureWheelRingCache(side) {
+    if (wheelRingCache && wheelRingCacheSide === side) return wheelRingCache;
+    if (!wheelRingCache) wheelRingCache = document.createElement('canvas');
+    wheelRingCache.width = side;
+    wheelRingCache.height = side;
+    wheelRingCacheSide = side;
+    const ctx = wheelRingCache.getContext('2d');
+    const g = getWheelGeom(side);
+    const dpr = window.devicePixelRatio || 1;
+    ctx.clearRect(0, 0, side, side);
+
+    const startRad = WHEEL_HUE_OFFSET_DEG * Math.PI / 180;
+    const grad = ctx.createConicGradient(startRad, g.cx, g.cy);
+    grad.addColorStop(0 / 6, '#ff0000');
+    grad.addColorStop(1 / 6, '#ffff00');
+    grad.addColorStop(2 / 6, '#00ff00');
+    grad.addColorStop(3 / 6, '#00ffff');
+    grad.addColorStop(4 / 6, '#0000ff');
+    grad.addColorStop(5 / 6, '#ff00ff');
+    grad.addColorStop(1, '#ff0000');
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(g.cx, g.cy, g.outerR, 0, Math.PI * 2);
+    ctx.arc(g.cx, g.cy, g.innerR, 0, Math.PI * 2, true);
+    ctx.fillStyle = grad;
+    ctx.fill('evenodd');
+    ctx.lineWidth = Math.max(1, 0.9 * dpr);
+    ctx.strokeStyle = 'rgba(128, 128, 128, 0.35)';
+    ctx.beginPath(); ctx.arc(g.cx, g.cy, g.outerR, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(g.cx, g.cy, g.innerR, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    return wheelRingCache;
+  }
+
+  function ensureWheelTriCache(side, hueDeg) {
+    const hKey = Math.round(((hueDeg % 360) + 360) % 360 * 10);
+    if (wheelTriCache && wheelTriCacheSide === side && wheelTriCacheHue === hKey) return wheelTriCache;
+    if (!wheelTriCache) wheelTriCache = document.createElement('canvas');
+    if (wheelTriCache.width !== side || wheelTriCache.height !== side) {
+      wheelTriCache.width = side;
+      wheelTriCache.height = side;
+    }
+    wheelTriCacheSide = side;
+    wheelTriCacheHue = hKey;
+
+    const g = getWheelGeom(side);
+    const minX = Math.max(0, Math.floor(g.xLeft) - 2);
+    const maxX = Math.min(side, Math.ceil(g.C.x) + 2);
+    const minY = Math.max(0, Math.floor(g.W.y) - 2);
+    const maxY = Math.min(side, Math.ceil(g.K.y) + 2);
+    const bw = Math.max(1, maxX - minX);
+    const bh = Math.max(1, maxY - minY);
+
+    if (!wheelTriScratch) wheelTriScratch = document.createElement('canvas');
+    if (wheelTriScratch.width !== bw || wheelTriScratch.height !== bh) {
+      wheelTriScratch.width = bw;
+      wheelTriScratch.height = bh;
+    }
+    const sctx = wheelTriScratch.getContext('2d');
+    const img = sctx.createImageData(bw, bh);
+    const data = img.data;
+    const pure = Col.hsvToRgb(hueDeg, 1, 1);
+    const pr = pure.r, pg = pure.g, pb = pure.b;
+    const invTriW = 1 / (1.5 * g.triR);
+    const invHHalf = 1 / g.hHalf;
+
+    for (let ry = 0; ry < bh; ry++) {
+      const py = minY + ry + 0.5;
+      const yNorm = (py - g.cy) * invHHalf;
+      let off = ry * bw * 4;
+      for (let rx = 0; rx < bw; rx++, off += 4) {
+        const px = minX + rx + 0.5;
+        let wC = (px - g.xLeft) * invTriW;
+        let wW = 0.5 * (1 - wC - yNorm);
+        let wK = 0.5 * (1 - wC + yNorm);
+        if (wC < 0 || wW < 0 || wK < 0) {
+          if (wC < 0) wC = 0;
+          if (wW < 0) wW = 0;
+          if (wK < 0) wK = 0;
+          const s = wC + wW + wK;
+          if (s > 1e-6) { const inv = 1 / s; wC *= inv; wW *= inv; }
+        }
+        data[off] = (wC * pr + wW * 255 + 0.5) | 0;
+        data[off + 1] = (wC * pg + wW * 255 + 0.5) | 0;
+        data[off + 2] = (wC * pb + wW * 255 + 0.5) | 0;
+        data[off + 3] = 255;
+      }
+    }
+    sctx.putImageData(img, 0, 0);
+
+    const ctx = wheelTriCache.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    ctx.clearRect(0, 0, side, side);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(g.C.x, g.C.y);
+    ctx.lineTo(g.W.x, g.W.y);
+    ctx.lineTo(g.K.x, g.K.y);
+    ctx.closePath();
+    ctx.save();
+    ctx.clip();
+    ctx.drawImage(wheelTriScratch, minX, minY);
+    ctx.restore();
+    ctx.lineWidth = Math.max(1, 1 * dpr);
+    ctx.strokeStyle = 'rgba(128, 128, 128, 0.45)';
+    ctx.stroke();
+    ctx.restore();
+    return wheelTriCache;
+  }
+
   function syncPickerCanvasSizes() {
     const dpr = window.devicePixelRatio || 1;
     const sr = svCanvas.getBoundingClientRect();
-    const svSide = Math.max(1, Math.round(Math.min(sr.width || 210, sr.height || 210) * dpr));
+    const svSide = Math.max(1, Math.round(Math.min(sr.width || 228, sr.height || 228) * dpr));
     if (svCanvas.width !== svSide || svCanvas.height !== svSide) { svCanvas.width = svSide; svCanvas.height = svSide; }
-    const hr = hueCanvas.getBoundingClientRect();
-    const hw = Math.max(1, Math.round((hr.width || 22) * dpr)), hh = Math.max(1, Math.round((hr.height || 210) * dpr));
-    if (hueCanvas.width !== hw || hueCanvas.height !== hh) { hueCanvas.width = hw; hueCanvas.height = hh; }
   }
   const svObserver = new ResizeObserver(entries => {
     const e = entries[0]; if (!e) return;
     const box = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
     const side = box ? Math.max(1, Math.min(box.inlineSize, box.blockSize)) : Math.max(1, Math.round(Math.min(e.contentRect.width, e.contentRect.height) * (window.devicePixelRatio || 1)));
-    if (side > 1 && (svCanvas.width !== side || svCanvas.height !== side)) { svCanvas.width = side; svCanvas.height = side; renderSvSquare(); }
+    if (side > 1 && (svCanvas.width !== side || svCanvas.height !== side)) { svCanvas.width = side; svCanvas.height = side; renderColorWheel(); }
   });
   try { svObserver.observe(svCanvas, { box: 'device-pixel-content-box' }); } catch (_) { svObserver.observe(svCanvas); }
-  const hueObserver = new ResizeObserver(entries => {
-    const e = entries[0]; if (!e) return;
-    const box = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
-    const dpr = window.devicePixelRatio || 1;
-    const hw = box ? Math.max(1, box.inlineSize) : Math.max(1, Math.round(e.contentRect.width * dpr));
-    const hh = box ? Math.max(1, box.blockSize) : Math.max(1, Math.round(e.contentRect.height * dpr));
-    if (hw > 1 && hh > 1 && (hueCanvas.width !== hw || hueCanvas.height !== hh)) { hueCanvas.width = hw; hueCanvas.height = hh; renderHueStrip(); }
-  });
-  try { hueObserver.observe(hueCanvas, { box: 'device-pixel-content-box' }); } catch (_) { hueObserver.observe(hueCanvas); }
 
-  function renderSvSquare() {
-    const w = svCanvas.width, h = svCanvas.height; if (w <= 0 || h <= 0) return;
-    const pure = Col.hsvToRgb(colourState.fg.h, 1, 1);
-    svCtx.fillStyle = `rgb(${pure.r},${pure.g},${pure.b})`; svCtx.fillRect(0, 0, w, h);
-    const gW = svCtx.createLinearGradient(0, 0, w, 0); gW.addColorStop(0, '#fff'); gW.addColorStop(1, 'rgba(255,255,255,0)');
-    svCtx.fillStyle = gW; svCtx.fillRect(0, 0, w, h);
-    const gB = svCtx.createLinearGradient(0, 0, 0, h); gB.addColorStop(0, 'rgba(0,0,0,0)'); gB.addColorStop(1, '#000');
-    svCtx.fillStyle = gB; svCtx.fillRect(0, 0, w, h);
-    const dpr = window.devicePixelRatio || 1, cx = colourState.fg.s * (w - 1), cy = (1 - colourState.fg.v) * (h - 1), r = 6 * dpr;
-    svCtx.beginPath(); svCtx.arc(cx, cy, r, 0, Math.PI * 2); svCtx.lineWidth = Math.max(2, 2 * dpr); svCtx.strokeStyle = '#fff'; svCtx.stroke();
-    svCtx.beginPath(); svCtx.arc(cx, cy, Math.max(1, r - 1.5 * dpr), 0, Math.PI * 2); svCtx.lineWidth = Math.max(1, dpr); svCtx.strokeStyle = '#0f172a'; svCtx.stroke();
+  function renderColorWheel() {
+    const w = svCanvas.width, h = svCanvas.height;
+    const side = Math.min(w, h);
+    if (side <= 4) return;
+    const g = getWheelGeom(side);
+    const dpr = window.devicePixelRatio || 1;
+    const hue = colourState.fg.h;
+    const sat = colourState.fg.s;
+    const val = colourState.fg.v;
+    const pure = Col.hsvToRgb(hue, 1, 1);
+
+    svCtx.clearRect(0, 0, w, h);
+    svCtx.drawImage(ensureWheelRingCache(side), 0, 0);
+    svCtx.drawImage(ensureWheelTriCache(side, hue), 0, 0);
+
+    // CSP-style radial rectangular hue notch on the outer ring
+    const hueRad = (hue + WHEEL_HUE_OFFSET_DEG) * Math.PI / 180;
+    const notchH = Math.max(5, 6.5 * dpr);
+    const notchPad = 1.2 * dpr;
+    const rx0 = g.innerR - notchPad;
+    const rw = g.ringW + notchPad * 2;
+    svCtx.save();
+    svCtx.translate(g.cx, g.cy);
+    svCtx.rotate(hueRad);
+    svCtx.fillStyle = `rgb(${pure.r},${pure.g},${pure.b})`;
+    svCtx.fillRect(rx0, -notchH * 0.5, rw, notchH);
+    svCtx.lineWidth = Math.max(2, 2.2 * dpr);
+    svCtx.strokeStyle = '#ffffff';
+    svCtx.strokeRect(rx0, -notchH * 0.5, rw, notchH);
+    svCtx.lineWidth = Math.max(1, 1 * dpr);
+    svCtx.strokeStyle = '#0f172a';
+    svCtx.strokeRect(rx0 - 1.1 * dpr, -notchH * 0.5 - 1.1 * dpr, rw + 2.2 * dpr, notchH + 2.2 * dpr);
+    svCtx.restore();
+
+    // Reticle inside triangle: P = (v*s)*C + (v*(1-s))*W + (1-v)*K
+    const wC = val * sat;
+    const wW = val * (1 - sat);
+    const wK = 1 - val;
+    const px = wC * g.C.x + wW * g.W.x + wK * g.K.x;
+    const py = wC * g.C.y + wW * g.W.y + wK * g.K.y;
+    const retR = 5.5 * dpr;
+    svCtx.save();
+    svCtx.beginPath();
+    svCtx.arc(px, py, retR, 0, Math.PI * 2);
+    svCtx.lineWidth = Math.max(2, 2 * dpr);
+    svCtx.strokeStyle = '#ffffff';
+    svCtx.stroke();
+    svCtx.beginPath();
+    svCtx.arc(px, py, retR + 1.1 * dpr, 0, Math.PI * 2);
+    svCtx.lineWidth = Math.max(1, 1 * dpr);
+    svCtx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    svCtx.stroke();
+    svCtx.restore();
   }
-  function renderHueStrip() {
-    const w = hueCanvas.width, h = hueCanvas.height; if (w <= 0 || h <= 0) return;
-    const grad = hueCtx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#f00'); grad.addColorStop(1 / 6, '#ff0'); grad.addColorStop(2 / 6, '#0f0');
-    grad.addColorStop(3 / 6, '#0ff'); grad.addColorStop(4 / 6, '#00f'); grad.addColorStop(5 / 6, '#f0f'); grad.addColorStop(1, '#f00');
-    hueCtx.fillStyle = grad; hueCtx.fillRect(0, 0, w, h);
-    const dpr = window.devicePixelRatio || 1, y = (colourState.fg.h / 360) * (h - 1);
-    hueCtx.strokeStyle = '#fff'; hueCtx.lineWidth = Math.max(2, 2 * dpr); hueCtx.strokeRect(1, y - 3 * dpr, w - 2, 6 * dpr);
+  // ==================== EXPLICIT COLOR FAVORITES (8 PERSISTENT SLOTS) ====================
+  const COLOR_FAVS_STORAGE_KEY = 'pen-web-app-color-favorites-v1';
+  const COLOR_FAVS_COUNT = 8;
+  const colorFavorites = (function loadColorFavorites() {
+    const slots = new Array(COLOR_FAVS_COUNT).fill(null);
+    try {
+      const raw = global.localStorage && global.localStorage.getItem(COLOR_FAVS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (let i = 0; i < COLOR_FAVS_COUNT; i++) {
+            const it = parsed[i];
+            if (it && typeof it.r === 'number' && typeof it.g === 'number' && typeof it.b === 'number') {
+              const r = Math.max(0, Math.min(255, Math.round(it.r)));
+              const g = Math.max(0, Math.min(255, Math.round(it.g)));
+              const b = Math.max(0, Math.min(255, Math.round(it.b)));
+              slots[i] = { r, g, b, hex: Col.rgbToHex(r, g, b) };
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return slots;
+  })();
+
+  function saveColorFavorites() {
+    try {
+      if (global.localStorage) global.localStorage.setItem(COLOR_FAVS_STORAGE_KEY, JSON.stringify(colorFavorites));
+    } catch (_) {}
   }
+
+  function setFavoriteSlotFromFg(idx) {
+    if (idx < 0 || idx >= COLOR_FAVS_COUNT) return;
+    const fg = colourState.getFgRgb();
+    colorFavorites[idx] = { r: fg.r, g: fg.g, b: fg.b, hex: Col.rgbToHex(fg.r, fg.g, fg.b) };
+    saveColorFavorites();
+    renderRecentColours();
+  }
+
+  function clearFavoriteSlot(idx) {
+    if (idx < 0 || idx >= COLOR_FAVS_COUNT) return;
+    colorFavorites[idx] = null;
+    saveColorFavorites();
+    renderRecentColours();
+  }
+
+  function closeFavCtxMenu() {
+    if (favCtxMenu) favCtxMenu.classList.remove('open');
+  }
+
+  function openFavCtxMenu(idx, clientX, clientY) {
+    if (!favCtxMenu) return;
+    const item = colorFavorites[idx];
+    const anyFilled = colorFavorites.some(Boolean);
+    favCtxMenu.textContent = '';
+
+    function addItem(label, onClick) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = label;
+      b.addEventListener('click', ev => { ev.stopPropagation(); closeFavCtxMenu(); onClick(); });
+      favCtxMenu.appendChild(b);
+    }
+
+    if (item) {
+      addItem('Replace with current color', () => setFavoriteSlotFromFg(idx));
+      addItem('Clear slot', () => clearFavoriteSlot(idx));
+    } else {
+      addItem('Save current color here', () => setFavoriteSlotFromFg(idx));
+    }
+    if (anyFilled) {
+      const sep = document.createElement('div');
+      sep.className = 'fav-ctx-sep';
+      favCtxMenu.appendChild(sep);
+      addItem('Clear all favorites', () => {
+        for (let k = 0; k < COLOR_FAVS_COUNT; k++) colorFavorites[k] = null;
+        saveColorFavorites();
+        renderRecentColours();
+      });
+    }
+
+    favCtxMenu.classList.add('open');
+    const mw = favCtxMenu.offsetWidth || 170;
+    const mh = favCtxMenu.offsetHeight || 90;
+    const left = Math.max(6, Math.min(window.innerWidth - mw - 6, clientX));
+    const top = Math.max(6, Math.min(window.innerHeight - mh - 6, clientY));
+    favCtxMenu.style.left = left + 'px';
+    favCtxMenu.style.top = top + 'px';
+  }
+
+  document.addEventListener('pointerdown', ev => {
+    if (favCtxMenu && favCtxMenu.classList.contains('open') && !favCtxMenu.contains(ev.target)) {
+      closeFavCtxMenu();
+    }
+  });
+
+  let favDragState = null;
+
+  function findFavoriteSlotIndexAt(clientX, clientY) {
+    const el = document.elementFromPoint(clientX, clientY);
+    const btn = el && el.closest ? el.closest('.recent-swatch[data-fav-idx]') : null;
+    if (!btn) return -1;
+    return parseInt(btn.getAttribute('data-fav-idx'), 10);
+  }
+
+  function clearFavDragHighlight() {
+    if (!recentColoursEl) return;
+    recentColoursEl.querySelectorAll('.recent-swatch').forEach(el => {
+      el.classList.remove('dragging', 'drop-target');
+    });
+    if (favDragGhost) favDragGhost.style.display = 'none';
+  }
+
   function renderRecentColours() {
+    if (!recentColoursEl) return;
     recentColoursEl.textContent = '';
-    for (let i = 0; i < colourState.maxRecent; i++) {
-      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'recent-swatch';
-      const item = colourState.recent[i];
-      if (item) { btn.style.background = item.hex; btn.title = item.hex; btn.addEventListener('click', () => { colourState.setFgRgb(item.r, item.g, item.b); syncColourUI(); }); }
-      else { btn.classList.add('empty'); btn.disabled = true; }
+    for (let i = 0; i < COLOR_FAVS_COUNT; i++) {
+      const idx = i;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-swatch';
+      btn.setAttribute('data-fav-idx', String(idx));
+      const item = colorFavorites[idx];
+      if (item) {
+        btn.style.background = item.hex;
+        btn.title = `${item.hex} · Click to pick · Shift+click to replace · Alt+click to clear · Right-click for menu · Drag to reorder`;
+        btn.setAttribute('aria-label', `Favorite slot ${idx + 1}: ${item.hex}`);
+      } else {
+        btn.classList.add('empty');
+        btn.title = `Empty slot ${idx + 1} · Click to save current color`;
+        btn.setAttribute('aria-label', `Empty favorite slot ${idx + 1}: click to save current color`);
+      }
+
+      btn.addEventListener('contextmenu', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openFavCtxMenu(idx, ev.clientX, ev.clientY);
+      });
+
+      btn.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
+        ev.stopPropagation();
+        closeFavCtxMenu();
+        favDragState = {
+          pointerId: ev.pointerId,
+          srcIdx: idx,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          dragging: false,
+          hoverIdx: -1,
+          hasColor: Boolean(colorFavorites[idx]),
+          shiftKey: ev.shiftKey,
+          altKey: ev.altKey
+        };
+        try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
+      });
+
+      btn.addEventListener('pointermove', ev => {
+        if (!favDragState || favDragState.pointerId !== ev.pointerId) return;
+        if (!favDragState.hasColor) return;
+        const dist = Math.hypot(ev.clientX - favDragState.startX, ev.clientY - favDragState.startY);
+        if (!favDragState.dragging && dist >= 5) {
+          favDragState.dragging = true;
+          btn.classList.add('dragging');
+          if (favDragGhost && colorFavorites[idx]) {
+            favDragGhost.style.background = colorFavorites[idx].hex;
+            favDragGhost.style.display = 'block';
+          }
+        }
+        if (favDragState.dragging) {
+          if (favDragGhost) {
+            favDragGhost.style.left = ev.clientX + 'px';
+            favDragGhost.style.top = ev.clientY + 'px';
+          }
+          const hitIdx = findFavoriteSlotIndexAt(ev.clientX, ev.clientY);
+          if (hitIdx !== favDragState.hoverIdx) {
+            favDragState.hoverIdx = hitIdx;
+            recentColoursEl.querySelectorAll('.recent-swatch').forEach(el => {
+              const ei = parseInt(el.getAttribute('data-fav-idx'), 10);
+              el.classList.toggle('drop-target', ei === hitIdx && ei !== favDragState.srcIdx);
+            });
+          }
+        }
+      });
+
+      btn.addEventListener('pointerup', ev => {
+        if (!favDragState || favDragState.pointerId !== ev.pointerId) return;
+        const st = favDragState;
+        favDragState = null;
+        try { btn.releasePointerCapture(ev.pointerId); } catch (_) {}
+        clearFavDragHighlight();
+        if (st.dragging) {
+          const dropIdx = findFavoriteSlotIndexAt(ev.clientX, ev.clientY);
+          if (dropIdx >= 0 && dropIdx !== st.srcIdx) {
+            const tmp = colorFavorites[dropIdx];
+            colorFavorites[dropIdx] = colorFavorites[st.srcIdx];
+            colorFavorites[st.srcIdx] = tmp;
+            saveColorFavorites();
+            renderRecentColours();
+          }
+          return;
+        }
+        // Regular tap / click
+        const curItem = colorFavorites[idx];
+        if (!curItem) {
+          setFavoriteSlotFromFg(idx);
+        } else if (ev.altKey || st.altKey) {
+          clearFavoriteSlot(idx);
+        } else if (ev.shiftKey || st.shiftKey) {
+          setFavoriteSlotFromFg(idx);
+        } else {
+          colourState.setFgRgb(curItem.r, curItem.g, curItem.b);
+          syncColourUI();
+        }
+      });
+
+      btn.addEventListener('pointercancel', () => {
+        if (favDragState && favDragState.srcIdx === idx) {
+          favDragState = null;
+          clearFavDragHighlight();
+        }
+      });
+
       recentColoursEl.appendChild(btn);
     }
   }
@@ -1394,28 +2200,61 @@
     if (document.activeElement !== rgbGInput) rgbGInput.value = String(fg.g);
     if (document.activeElement !== rgbBInput) rgbBInput.value = String(fg.b);
     oklchReadout.textContent = 'L ' + colourState.getFgOklchPercent().toFixed(1) + '%';
-    renderSvSquare(); renderHueStrip(); renderRecentColours();
+    renderColorWheel(); renderRecentColours();
     if (bsBackdrop.classList.contains('open')) renderBrushPreview();
     updateViewControls();
   }
-  function updateSvFromPointer(ev) {
+  function pointerToWheelLocal(ev) {
     const r = svCanvas.getBoundingClientRect();
-    colourState.setFgHsv(null, Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width))), Math.max(0, Math.min(1, 1 - (ev.clientY - r.top) / Math.max(1, r.height))));
-    syncColourUI();
+    const scaleX = svCanvas.width / Math.max(1, r.width);
+    const scaleY = svCanvas.height / Math.max(1, r.height);
+    return { x: (ev.clientX - r.left) * scaleX, y: (ev.clientY - r.top) * scaleY };
   }
-  svCanvas.addEventListener('pointerdown', ev => { ev.stopPropagation(); svDragging = true; try { svCanvas.setPointerCapture(ev.pointerId); } catch (_) {} updateSvFromPointer(ev); });
-  svCanvas.addEventListener('pointermove', ev => { if (!svDragging) return; ev.stopPropagation(); updateSvFromPointer(ev); });
-  svCanvas.addEventListener('pointerup', ev => { if (svDragging) { ev.stopPropagation(); svDragging = false; } });
-  svCanvas.addEventListener('pointercancel', () => { svDragging = false; });
-  function updateHueFromPointer(ev) {
-    const r = hueCanvas.getBoundingClientRect();
-    const t = Math.max(0, Math.min(1, (ev.clientY - r.top) / Math.max(1, r.height)));
-    colourState.setFgHsv(t >= 1 ? 359.999 : t * 360, null, null); syncColourUI();
+  function updateWheelFromPointer(ev, zone) {
+    const side = Math.min(svCanvas.width, svCanvas.height);
+    if (side <= 4) return;
+    const g = getWheelGeom(side);
+    const pt = pointerToWheelLocal(ev);
+    if (zone === 'ring') {
+      const angDeg = Math.atan2(pt.y - g.cy, pt.x - g.cx) * 180 / Math.PI;
+      const hue = ((angDeg - WHEEL_HUE_OFFSET_DEG) % 360 + 360) % 360;
+      colourState.setFgHsv(hue, null, null);
+      syncColourUI();
+    } else if (zone === 'tri') {
+      const b = clampPointToTriBary(pt.x, pt.y, g);
+      const v = Math.max(0, Math.min(1, b.wC + b.wW));
+      const s = v > 1e-6 ? Math.max(0, Math.min(1, b.wC / v)) : 0;
+      colourState.setFgHsv(null, s, v);
+      syncColourUI();
+    }
   }
-  hueCanvas.addEventListener('pointerdown', ev => { ev.stopPropagation(); hueDragging = true; try { hueCanvas.setPointerCapture(ev.pointerId); } catch (_) {} updateHueFromPointer(ev); });
-  hueCanvas.addEventListener('pointermove', ev => { if (!hueDragging) return; ev.stopPropagation(); updateHueFromPointer(ev); });
-  hueCanvas.addEventListener('pointerup', ev => { if (hueDragging) { ev.stopPropagation(); hueDragging = false; } });
-  hueCanvas.addEventListener('pointercancel', () => { hueDragging = false; });
+  svCanvas.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    const side = Math.min(svCanvas.width, svCanvas.height);
+    if (side <= 4) return;
+    const g = getWheelGeom(side);
+    const pt = pointerToWheelLocal(ev);
+    const dist = Math.hypot(pt.x - g.cx, pt.y - g.cy);
+    const pad = Math.max(4, side * 0.02);
+    if (dist >= g.innerR - pad && dist <= g.outerR + pad * 1.5) {
+      wheelDragZone = 'ring';
+    } else if (dist < g.innerR - pad) {
+      wheelDragZone = 'tri';
+    } else {
+      return;
+    }
+    try { svCanvas.setPointerCapture(ev.pointerId); } catch (_) {}
+    updateWheelFromPointer(ev, wheelDragZone);
+  });
+  svCanvas.addEventListener('pointermove', ev => {
+    if (!wheelDragZone) return;
+    ev.stopPropagation();
+    updateWheelFromPointer(ev, wheelDragZone);
+  });
+  svCanvas.addEventListener('pointerup', ev => {
+    if (wheelDragZone) { ev.stopPropagation(); wheelDragZone = null; }
+  });
+  svCanvas.addEventListener('pointercancel', () => { wheelDragZone = null; });
   function swapColours() { colourState.swapFgBg(); syncColourUI(); }
   swapColourBtn.addEventListener('click', swapColours); bgSwatch.addEventListener('click', swapColours);
   hexInput.addEventListener('input', () => { const ok = colourState.setFgHex(hexInput.value); hexInput.classList.toggle('invalid', !ok); if (ok) syncColourUI(true); });
@@ -1706,6 +2545,423 @@
   // ==================== LAYERS TREE PANEL ====================
   let dragNodeId = null;
   let dragTarget = null; // { parentId, index }
+  let layerDragState = null; // { nodeId, pointerId, startX, startY, active, rowEl }
+  let suppressNextLayerRowClick = false;
+
+  function clearLayerDragVisuals() {
+    layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside', 'dragging'));
+  }
+
+  function updateLayerDragTarget(clientY) {
+    layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside'));
+    dragTarget = null;
+    const rows = Array.from(layersListEl.querySelectorAll('.layer-row[data-layer-id]'));
+    if (rows.length === 0) return;
+    for (const r of rows) {
+      const rect = r.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        const targetId = parseInt(r.getAttribute('data-layer-id'), 10);
+        const tInfo = doc.findNodeInfo(targetId);
+        if (!tInfo) break;
+        const frac = (clientY - rect.top) / Math.max(1, rect.height);
+        if (tInfo.node.kind === 'group' && frac > 0.28 && frac < 0.72) {
+          r.classList.add('drop-inside');
+          dragTarget = { parentId: tInfo.node.id, index: tInfo.node.children.length };
+        } else if (frac <= 0.5) {
+          r.classList.add('drop-above');
+          dragTarget = { parentId: tInfo.parent ? tInfo.parent.id : null, index: tInfo.index + 1 };
+        } else {
+          r.classList.add('drop-below');
+          dragTarget = { parentId: tInfo.parent ? tInfo.parent.id : null, index: tInfo.index };
+        }
+        return;
+      }
+    }
+    // Clamp gracefully when dragging above the top row or below the bottom row
+    const firstRect = rows[0].getBoundingClientRect();
+    if (clientY < firstRect.top) {
+      const topId = parseInt(rows[0].getAttribute('data-layer-id'), 10);
+      const tInfo = doc.findNodeInfo(topId);
+      if (tInfo) {
+        rows[0].classList.add('drop-above');
+        dragTarget = { parentId: tInfo.parent ? tInfo.parent.id : null, index: tInfo.index + 1 };
+      }
+      return;
+    }
+    const lastRow = rows[rows.length - 1];
+    const lastRect = lastRow.getBoundingClientRect();
+    if (clientY > lastRect.bottom) {
+      const botId = parseInt(lastRow.getAttribute('data-layer-id'), 10);
+      const tInfo = doc.findNodeInfo(botId);
+      if (tInfo) {
+        lastRow.classList.add('drop-below');
+        dragTarget = { parentId: tInfo.parent ? tInfo.parent.id : null, index: tInfo.index };
+      }
+    }
+  }
+
+  function finishLayerDrag(commit) {
+    const st = layerDragState;
+    const nid = dragNodeId;
+    const tgt = dragTarget;
+    layerDragState = null;
+    dragNodeId = null;
+    dragTarget = null;
+    clearLayerDragVisuals();
+    if (commit && st && st.active && nid !== null && tgt) {
+      suppressNextLayerRowClick = true;
+      setTimeout(() => { suppressNextLayerRowClick = false; }, 0);
+      const res = history.moveNode(nid, tgt.parentId, tgt.index);
+      if (!res.ok) showNotice(res.reason, nid);
+      else { flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); }
+    }
+  }
+
+  window.addEventListener('pointermove', ev => {
+    if (!layerDragState || layerDragState.pointerId !== ev.pointerId) return;
+    if (!layerDragState.active) {
+      if (Math.hypot(ev.clientX - layerDragState.startX, ev.clientY - layerDragState.startY) < 5) return;
+      layerDragState.active = true;
+      dragNodeId = layerDragState.nodeId;
+      dragTarget = null;
+      if (layerDragState.rowEl) {
+        layerDragState.rowEl.classList.add('dragging');
+        try { layerDragState.rowEl.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+    }
+    ev.preventDefault();
+    updateLayerDragTarget(ev.clientY);
+  });
+  window.addEventListener('pointerup', ev => {
+    if (!layerDragState || layerDragState.pointerId !== ev.pointerId) return;
+    finishLayerDrag(true);
+  });
+  window.addEventListener('pointercancel', ev => {
+    if (!layerDragState || layerDragState.pointerId !== ev.pointerId) return;
+    finishLayerDrag(false);
+  });
+
+  function closeLayerCtxMenu() {
+    if (layerCtxMenu) layerCtxMenu.classList.remove('open');
+  }
+
+  function doMergeDown(nodeId) {
+    if (!doc || !history) return;
+    if (isAnyTransformActive()) { showNotice('Apply or cancel transform before merging layers'); return; }
+    const res = history.mergeDown(nodeId || doc.activeLayerId);
+    if (!res.ok) { showNotice(res.reason); return; }
+    flushDirtyDocument();
+    updateLayerThumb(res.targetId);
+    renderLayersPanel(false);
+    drawPersistentOverlay();
+    updateViewControls();
+  }
+
+  function startInlineLayerRename(nodeId) {
+    if (!doc) return;
+    const node = doc.getLayerById(nodeId);
+    if (!node) return;
+    const row = layersListEl.querySelector(`.layer-row[data-layer-id="${nodeId}"]`);
+    if (!row) return;
+    const mainCol = row.querySelector('.layer-main');
+    const nameEl = row.querySelector('.layer-name');
+    if (!mainCol || !nameEl) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'layer-name-input';
+    input.value = node.name;
+    let done = false;
+    function finish(commit) {
+      if (done) return;
+      done = true;
+      if (commit) {
+        const t = input.value.trim();
+        if (t && t !== node.name) history.setNodeProp(node.id, 'name', t);
+      }
+      renderLayersPanel(false);
+      updateViewControls();
+    }
+    input.addEventListener('keydown', ke => {
+      ke.stopPropagation();
+      if (ke.key === 'Enter') { ke.preventDefault(); finish(true); }
+      else if (ke.key === 'Escape') { ke.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    mainCol.replaceChild(input, nameEl);
+    input.focus();
+    input.select();
+  }
+
+  function positionFixedContextMenu(menuEl, clientX, clientY) {
+    menuEl.classList.add('open');
+    const mw = menuEl.offsetWidth || 210;
+    const mh = menuEl.offsetHeight || 240;
+    const left = Math.max(6, Math.min(window.innerWidth - mw - 6, clientX));
+    const top = Math.max(6, Math.min(window.innerHeight - mh - 6, clientY));
+    menuEl.style.left = left + 'px';
+    menuEl.style.top = top + 'px';
+  }
+
+  function openLayerCtxMenu(nodeId, clientX, clientY) {
+    if (!layerCtxMenu || !doc || !history) return;
+    const node = doc.getLayerById(nodeId);
+    if (!node) return;
+    closeAllMenus();
+    closeFavCtxMenu();
+    if (blendMenuPopup.classList.contains('open')) cancelBlendMenuPreview();
+
+    // Select the right-clicked layer so visual context matches the menu
+    if (doc.activeLayerId !== node.id) {
+      doc.activeLayerId = node.id;
+      if (!node.mask && doc.paintTarget === 'mask') doc.paintTarget = 'layer';
+      renderLayersPanel(false);
+      syncBrushControls();
+      drawPersistentOverlay();
+      updateViewControls();
+    }
+
+    layerCtxMenu.textContent = '';
+
+    const addItem = (label, onClick, opts) => {
+      const o = opts || {};
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'menuitem');
+      if (o.danger) btn.classList.add('danger');
+      if (o.disabled) btn.disabled = true;
+      if (o.title) btn.title = o.title;
+
+      const left = document.createElement('span');
+      left.className = 'lctx-left';
+      const chk = document.createElement('span');
+      chk.className = 'lctx-chk';
+      chk.textContent = o.checked ? '✓' : '';
+      const txt = document.createElement('span');
+      txt.textContent = label;
+      left.append(chk, txt);
+      btn.appendChild(left);
+
+      if (o.shortcut) {
+        const key = document.createElement('span');
+        key.className = 'lctx-key';
+        key.textContent = o.shortcut;
+        btn.appendChild(key);
+      }
+
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (btn.disabled) return;
+        closeLayerCtxMenu();
+        onClick();
+      });
+      layerCtxMenu.appendChild(btn);
+    };
+
+    const addSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'lctx-sep';
+      sep.setAttribute('role', 'separator');
+      layerCtxMenu.appendChild(sep);
+    };
+
+    // Core layer management
+    addItem('Rename…', () => startInlineLayerRename(node.id));
+    addItem('Duplicate', () => {
+      const n = history.duplicateActiveNode();
+      if (!n) return;
+      flushDirtyDocument();
+      renderLayersPanel(true);
+      updateViewControls();
+    });
+
+    const mergeCheck = history.canMergeDown(node.id);
+    addItem('Merge Down', () => doMergeDown(node.id), {
+      disabled: !mergeCheck.ok,
+      title: mergeCheck.ok ? 'Merge this layer into the layer directly below' : mergeCheck.reason,
+      shortcut: hotkeys.getPrimaryShortcut('layer.mergeDown') || 'Ctrl+E'
+    });
+
+    addSep();
+
+    // Toggles & flags
+    const clipCheck = doc.canClipNode(node.id);
+    const clipDisabled = !node.clipped && !clipCheck.ok;
+    addItem('Clip to Layer Below', () => {
+      history.setNodeProp(node.id, 'clipped', !node.clipped);
+      flushDirtyDocument();
+      renderLayersPanel(false);
+      updateViewControls();
+    }, {
+      checked: Boolean(node.clipped),
+      disabled: clipDisabled,
+      title: clipDisabled ? clipCheck.reason : 'Clip to layer or isolated group below'
+    });
+
+    if (node.kind === 'layer') {
+      addItem('Reference Layer', () => {
+        history.setNodeProp(node.id, 'reference', !node.reference);
+        renderLayersPanel(false);
+      }, { checked: Boolean(node.reference) });
+
+      if (!node.isVector) {
+        addItem('Alpha Lock', () => {
+          history.setNodeProp(node.id, 'alphaLock', !node.alphaLock);
+          renderLayersPanel(false);
+        }, { checked: Boolean(node.alphaLock) });
+      }
+    } else if (node.kind === 'group') {
+      addItem('Isolated Group', () => {
+        history.setNodeProp(node.id, 'isolated', !node.isolated);
+        flushDirtyDocument();
+        renderLayersPanel(false);
+        updateViewControls();
+      }, { checked: Boolean(node.isolated), title: 'Toggle isolated vs pass-through group compositing' });
+    }
+
+    addItem(node.visible ? 'Hide' : 'Show', () => {
+      history.setNodeProp(node.id, 'visible', !node.visible);
+      flushDirtyDocument();
+      renderLayersPanel(false);
+      updateViewControls();
+    });
+
+    addItem(node.locked ? 'Unlock' : 'Lock', () => {
+      history.setNodeProp(node.id, 'locked', !node.locked);
+      renderLayersPanel(false);
+    });
+
+    addSep();
+
+    // Masks, vector rasterization, grouping
+    if (!node.mask) {
+      addItem('Add Layer Mask', () => {
+        history.addMask(node.id);
+        updateLayerThumb(node.id);
+        flushDirtyDocument();
+        renderLayersPanel(false);
+        updateViewControls();
+      });
+    } else {
+      addItem('Edit Mask', () => {
+        doc.activeLayerId = node.id;
+        doc.paintTarget = 'mask';
+        renderLayersPanel(false);
+        updateViewControls();
+      }, { checked: doc.paintTarget === 'mask' });
+
+      addItem(node.mask.enabled ? 'Disable Mask' : 'Enable Mask', () => {
+        history.toggleMaskEnabled(node.id);
+        flushDirtyDocument();
+        renderLayersPanel(false);
+      });
+
+      if (node.kind === 'layer') {
+        addItem('Apply Mask', () => {
+          history.applyMaskToLayer(node.id);
+          flushDirtyDocument();
+          updateLayerThumb(node.id);
+          renderLayersPanel(false);
+          updateViewControls();
+        });
+      }
+
+      addItem('Delete Mask', () => {
+        history.deleteMask(node.id);
+        flushDirtyDocument();
+        renderLayersPanel(false);
+        updateViewControls();
+      });
+    }
+
+    if (node.isVector) {
+      addItem('Rasterize Vector Layer', () => {
+        history.rasterizeVectorLayer(node.id);
+        flushDirtyDocument();
+        renderLayersPanel(false);
+        drawPersistentOverlay();
+        updateViewControls();
+      });
+    }
+
+    addItem('Wrap in New Group', () => {
+      const g = history.wrapActiveInGroup();
+      if (!g) return;
+      flushDirtyDocument();
+      renderLayersPanel(false);
+      updateViewControls();
+    });
+
+    addSep();
+
+    // Destructive actions
+    if (node.kind === 'layer') {
+      const clearPerm = history.checkEditPermission('clear');
+      addItem('Clear Layer', () => {
+        const r = history.clearActive();
+        if (!r.ok) { showNotice(r.reason, r.layerId); return; }
+        if (r.changed) { flushDirtyDocument(); updateLayerThumb(r.layerId); renderLayersPanel(false); }
+      }, {
+        disabled: !clearPerm.ok,
+        title: clearPerm.ok ? 'Clear layer contents (or active selection)' : clearPerm.reason,
+        shortcut: 'Del'
+      });
+    }
+
+    const info = doc.findNodeInfo(node.id);
+    const isLastLayer = Boolean(info && doc.rootChildren.length <= 1 && info.parent === null && node.kind !== 'group');
+    addItem('Delete', () => {
+      const r = history.deleteNode(node.id);
+      if (!r.ok) { showNotice(r.reason); return; }
+      flushDirtyDocument();
+      renderLayersPanel(false);
+      updateViewControls();
+    }, {
+      danger: true,
+      disabled: isLastLayer,
+      title: isLastLayer ? 'Cannot delete the last remaining layer' : 'Delete this layer'
+    });
+
+    positionFixedContextMenu(layerCtxMenu, clientX, clientY);
+  }
+
+  function openPaperCtxMenu(clientX, clientY) {
+    if (!layerCtxMenu || !doc) return;
+    closeAllMenus();
+    closeFavCtxMenu();
+    layerCtxMenu.textContent = '';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'menuitem');
+    const left = document.createElement('span');
+    left.className = 'lctx-left';
+    const chk = document.createElement('span');
+    chk.className = 'lctx-chk';
+    chk.textContent = doc.paperVisible ? '✓' : '';
+    const txt = document.createElement('span');
+    txt.textContent = 'Show Paper Background';
+    left.append(chk, txt);
+    btn.appendChild(left);
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      closeLayerCtxMenu();
+      doc.paperVisible = !doc.paperVisible;
+      doc.invalidateCache();
+      doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
+      flushDirtyDocument();
+      renderLayersPanel(false);
+    });
+    layerCtxMenu.appendChild(btn);
+    positionFixedContextMenu(layerCtxMenu, clientX, clientY);
+  }
+
+  document.addEventListener('pointerdown', ev => {
+    if (layerCtxMenu && layerCtxMenu.classList.contains('open') && !layerCtxMenu.contains(ev.target)) {
+      closeLayerCtxMenu();
+    }
+  }, true);
+  if (layersListEl) {
+    layersListEl.addEventListener('scroll', closeLayerCtxMenu, { passive: true });
+  }
 
   function renderLayersPanel(refreshAllThumbs) {
     layersListEl.textContent = '';
@@ -1738,57 +2994,31 @@
         row.setAttribute('aria-selected', String(isSelected));
         row.style.paddingLeft = (5 + depth * 14 + (node.clipped ? 8 : 0)) + 'px';
 
-        // Grip for drag-and-drop reorder / group nesting
+        // Grip + full-row pointer drag-and-drop reorder / group nesting (pen & mouse friendly)
         const grip = document.createElement('span');
         grip.className = 'layer-grip'; grip.textContent = '≡'; grip.title = 'Drag to reorder or drop into group (Esc cancels)';
-        grip.addEventListener('pointerdown', ev => {
-          ev.stopPropagation();
-          dragNodeId = node.id;
-          dragTarget = null;
-          try { grip.setPointerCapture(ev.pointerId); } catch (_) {}
-        });
-        grip.addEventListener('pointermove', ev => {
-          if (dragNodeId === null) return;
-          layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside'));
-          dragTarget = null;
-          const rows = Array.from(layersListEl.querySelectorAll('.layer-row[data-layer-id]'));
-          for (const r of rows) {
-            const rect = r.getBoundingClientRect();
-            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
-              const targetId = parseInt(r.getAttribute('data-layer-id'), 10);
-              const tInfo = doc.findNodeInfo(targetId);
-              if (!tInfo) break;
-              const frac = (ev.clientY - rect.top) / Math.max(1, rect.height);
-              if (tInfo.node.kind === 'group' && frac > 0.28 && frac < 0.72) {
-                r.classList.add('drop-inside');
-                dragTarget = { parentId: tInfo.node.id, index: tInfo.node.children.length };
-              } else if (frac <= 0.5) {
-                r.classList.add('drop-above');
-                dragTarget = { parentId: tInfo.parent ? tInfo.parent.id : null, index: tInfo.index + 1 };
-              } else {
-                r.classList.add('drop-below');
-                dragTarget = { parentId: tInfo.parent ? tInfo.parent.id : null, index: tInfo.index };
-              }
-              break;
-            }
-          }
-        });
-        const finishDrag = () => {
-          if (dragNodeId === null) return;
-          const nid = dragNodeId, tgt = dragTarget;
-          dragNodeId = null; dragTarget = null;
-          layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside'));
-          if (tgt) {
-            const res = history.moveNode(nid, tgt.parentId, tgt.index);
-            if (!res.ok) showNotice(res.reason, nid);
-            else { flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); }
+
+        const beginRowDrag = (ev, immediate) => {
+          if (ev.button !== 0) return;
+          if (!immediate && ev.target && ev.target.closest && ev.target.closest('button, input')) return;
+          if (immediate) ev.preventDefault();
+          layerDragState = {
+            nodeId: node.id,
+            pointerId: ev.pointerId,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            active: Boolean(immediate),
+            rowEl: row
+          };
+          if (immediate) {
+            dragNodeId = node.id;
+            dragTarget = null;
+            row.classList.add('dragging');
+            try { row.setPointerCapture(ev.pointerId); } catch (_) {}
           }
         };
-        grip.addEventListener('pointerup', finishDrag);
-        grip.addEventListener('pointercancel', () => {
-          dragNodeId = null; dragTarget = null;
-          layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside'));
-        });
+        grip.addEventListener('pointerdown', ev => { ev.stopPropagation(); beginRowDrag(ev, true); });
+        row.addEventListener('pointerdown', ev => beginRowDrag(ev, false));
 
         const visBtn = document.createElement('button');
         visBtn.type = 'button'; visBtn.className = 'layer-toggle ' + (node.visible ? 'on' : 'off-dim');
@@ -1882,19 +3112,10 @@
 
         const mainCol = document.createElement('div'); mainCol.className = 'layer-main';
         const nameEl = document.createElement('span'); nameEl.className = 'layer-name'; nameEl.textContent = node.name;
-        nameEl.title = 'Double-click to rename';
+        nameEl.title = 'Double-click to rename · Right-click row for layer actions';
         nameEl.addEventListener('dblclick', ev => {
           ev.stopPropagation();
-          const input = document.createElement('input'); input.type = 'text'; input.className = 'layer-name-input'; input.value = node.name;
-          let done = false;
-          function finish(commit) {
-            if (done) return; done = true;
-            if (commit) { const t = input.value.trim(); if (t && t !== node.name) history.setNodeProp(node.id, 'name', t); }
-            renderLayersPanel(false); updateViewControls();
-          }
-          input.addEventListener('keydown', ke => { ke.stopPropagation(); if (ke.key === 'Enter') { ke.preventDefault(); finish(true); } else if (ke.key === 'Escape') { ke.preventDefault(); finish(false); } });
-          input.addEventListener('blur', () => finish(true));
-          mainCol.replaceChild(input, nameEl); input.focus(); input.select();
+          startInlineLayerRename(node.id);
         });
 
         const subEl = document.createElement('div'); subEl.className = 'layer-sub';
@@ -1919,9 +3140,15 @@
         row.appendChild(mainCol);
 
         row.addEventListener('click', () => {
+          if (suppressNextLayerRowClick) return;
           doc.activeLayerId = node.id;
           if (!node.mask && doc.paintTarget === 'mask') doc.paintTarget = 'layer';
           renderLayersPanel(false); syncBrushControls(); drawPersistentOverlay(); updateViewControls();
+        });
+        row.addEventListener('contextmenu', ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openLayerCtxMenu(node.id, ev.clientX, ev.clientY);
         });
         layersListEl.appendChild(row);
 
@@ -1952,6 +3179,11 @@
     pSw.style.cssText = `width:20px;height:16px;border-radius:3px;border:1px solid var(--border);background:rgb(${doc.paperColor.r},${doc.paperColor.g},${doc.paperColor.b});display:inline-block;flex:none;`;
     const pLbl = document.createElement('span'); pLbl.className = 'layer-name'; pLbl.textContent = 'Paper (background)';
     paperRow.append(pVis, pSw, pLbl);
+    paperRow.addEventListener('contextmenu', ev => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openPaperCtxMenu(ev.clientX, ev.clientY);
+    });
     layersListEl.appendChild(paperRow);
 
     // Sync controls below layers list
@@ -2029,15 +3261,17 @@
   maskApplyBtn.addEventListener('click', () => { if (!doc) return; const a = doc.getActiveLayer(); if (a && a.kind === 'layer' && a.mask) { history.applyMaskToLayer(a.id); flushDirtyDocument(); updateLayerThumb(a.id); renderLayersPanel(false); updateViewControls(); } });
   maskDeleteBtn.addEventListener('click', () => { if (!doc) return; const a = doc.getActiveLayer(); if (a && a.mask) { history.deleteMask(a.id); flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); } });
 
-  layerAddBtn.addEventListener('click', () => { if (!doc) return; const n = history.addLayerAboveActive(); flushDirtyDocument(); updateLayerThumb(n.id); renderLayersPanel(false); drawPersistentOverlay(); updateViewControls(); });
+  layerAddBtn.addEventListener('click', () => { adjMenu.classList.remove('open'); if (!doc) return; const n = history.addLayerAboveActive(); flushDirtyDocument(); updateLayerThumb(n.id); renderLayersPanel(false); drawPersistentOverlay(); updateViewControls(); });
   if (layerAddVecBtn) {
     layerAddVecBtn.addEventListener('click', () => {
+      adjMenu.classList.remove('open');
+    if (layerAdjBtn) layerAdjBtn.setAttribute('aria-expanded', 'false');
       if (!doc) return;
       const n = history.addVectorLayerAboveActive();
       flushDirtyDocument(); updateLayerThumb(n.id); renderLayersPanel(false); drawPersistentOverlay(); updateViewControls();
     });
   }
-  layerGroupBtn.addEventListener('click', () => { if (!doc) return; const g = history.wrapActiveInGroup(); if (!g) return; flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); });
+  layerGroupBtn.addEventListener('click', () => { adjMenu.classList.remove('open'); if (!doc) return; const g = history.wrapActiveInGroup(); if (!g) return; flushDirtyDocument(); renderLayersPanel(false); updateViewControls(); });
   layerAdjBtn.addEventListener('click', ev => {
     ev.stopPropagation();
     if (!doc) return;
@@ -2045,16 +3279,20 @@
     closeAllMenus();
     if (!wasOpen) {
       adjMenu.classList.add('open');
+      layerAdjBtn.setAttribute('aria-expanded', 'true');
       positionPopupMenu(layerAdjBtn, adjMenu, 4);
     }
   });
   adjMenu.querySelectorAll('[data-add-adj]').forEach(btn => btn.addEventListener('click', () => {
     adjMenu.classList.remove('open');
+    if (layerAdjBtn) layerAdjBtn.setAttribute('aria-expanded', 'false');
     if (!doc) return;
     history.addAdjustmentAboveActive(btn.getAttribute('data-add-adj'));
     flushDirtyDocument(); renderLayersPanel(false); updateViewControls();
   }));
   layerMaskBtn.addEventListener('click', () => {
+    adjMenu.classList.remove('open');
+    if (layerAdjBtn) layerAdjBtn.setAttribute('aria-expanded', 'false');
     if (!doc) return;
     const a = doc.getActiveLayer(); if (!a) return;
     if (a.mask) { doc.paintTarget = 'mask'; renderLayersPanel(false); updateViewControls(); return; }
@@ -3012,6 +4250,11 @@
     syncDocumentDependentControls();
 
     const active = doc ? doc.getActiveLayer() : null;
+    if (menuLayerMergeBtn) {
+      const mCheck = (doc && history && active) ? history.canMergeDown(active.id) : { ok: false, reason: 'No active layer' };
+      menuLayerMergeBtn.disabled = !mCheck.ok;
+      menuLayerMergeBtn.title = mCheck.ok ? 'Merge active layer into the layer directly below' : mCheck.reason;
+    }
     if (menuLayerClipBtn) {
       const clipCheck = (doc && active) ? doc.canClipNode(active.id) : { ok: false, reason: 'No active layer' };
       const clipDisabled = !active || (!active.clipped && !clipCheck.ok);
@@ -3027,6 +4270,7 @@
       menuLayerRastBtn.disabled = !active || !active.isVector;
     }
     if (menuViewPathsChk) menuViewPathsChk.textContent = vectorPathSettings.show ? '✓' : '';
+    syncThemeMenuChecks();
     if (selAntsLabel) selAntsLabel.textContent = (selection && !selection.visible) ? 'Show Marching Ants' : 'Hide Marching Ants';
     if (menuFlipHChk) menuFlipHChk.textContent = (view && view.flipH) ? '✓' : '';
     if (menuFlipVChk) menuFlipVChk.textContent = (view && view.flipV) ? '✓' : '';
@@ -3043,9 +4287,12 @@
     });
     openMenuItem = null;
     adjMenu.classList.remove('open');
+    if (layerAdjBtn) layerAdjBtn.setAttribute('aria-expanded', 'false');
     if (tabOverflowMenu) tabOverflowMenu.classList.remove('open');
     if (recentSubmenu) recentSubmenu.classList.remove('open');
     if (menuRecentBtn) menuRecentBtn.setAttribute('aria-expanded', 'false');
+    closeLayerCtxMenu();
+    closeFavCtxMenu();
   }
 
   function openMenuBarItem(item) {
@@ -3118,6 +4365,7 @@
   });
   menuLayerGroupBtn.addEventListener('click', () => { if (doc) layerGroupBtn.click(); });
   menuLayerDupBtn.addEventListener('click', () => { if (doc) layerDupBtn.click(); });
+  if (menuLayerMergeBtn) menuLayerMergeBtn.addEventListener('click', () => { if (doc) doMergeDown(); });
   menuLayerMaskBtn.addEventListener('click', () => { if (doc) layerMaskBtn.click(); });
   if (menuLayerClipBtn) menuLayerClipBtn.addEventListener('click', () => { if (doc) clipToggleBtn.click(); });
   menuLayerDelBtn.addEventListener('click', () => { if (doc) layerDelBtn.click(); });
@@ -3168,6 +4416,7 @@
     toolGroupBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tool-group') === grp));
     toolButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-tool') === (isSelectionTool(activeTool) ? activeTool : lastSelectSubTool)));
     if (toolOptionsTitle) toolOptionsTitle.textContent = TOOL_OPTION_TITLES[grp] || 'Tool Options';
+    if (brushSettingsBtn) brushSettingsBtn.style.display = grp === 'brush' ? '' : 'none';
     optBrush.classList.toggle('active', grp === 'brush');
     optSelect.classList.toggle('active', grp === 'select');
     optWandExtra.style.display = (grp === 'select' && activeTool === 'wand') ? 'flex' : 'none';
@@ -3268,14 +4517,14 @@
 
   // ==================== COLLAPSIBLE SIDEBAR PANELS ====================
   function setSidebarPanelCollapsed(panelId, collapsed) {
-    const sec = document.querySelector(`#sidebar .panel-section[data-panel-id="${panelId}"]`);
+    const sec = document.querySelector(`.sidebar .panel-section[data-panel-id="${panelId}"]`);
     if (!sec) return;
     sec.classList.toggle('collapsed', Boolean(collapsed));
     const btn = sec.querySelector('.panel-toggle');
     if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     if (!collapsed && panelId === 'colour') syncColourUI();
   }
-  document.querySelectorAll('#sidebar .panel-section[data-panel-id]').forEach(sec => {
+  document.querySelectorAll('.sidebar .panel-section[data-panel-id]').forEach(sec => {
     const btn = sec.querySelector('.panel-toggle');
     if (!btn) return;
     btn.addEventListener('click', () => {
@@ -3530,7 +4779,7 @@
     const ctx = display.ctx;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#181c22'; ctx.fillRect(0, 0, viewCanvas.width, viewCanvas.height);
+    ctx.fillStyle = canvasSurroundColor; ctx.fillRect(0, 0, viewCanvas.width, viewCanvas.height);
     if (doc && view) {
       const m = view.getMatrix(); ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
       const smooth = view.shouldSmooth(); ctx.imageSmoothingEnabled = smooth;
@@ -3549,7 +4798,7 @@
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h); ctx.clip();
-    ctx.fillStyle = '#181c22'; ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    ctx.fillStyle = canvasSurroundColor; ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
     const m = view.getMatrix(); ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
     const smooth = view.shouldSmooth(); ctx.imageSmoothingEnabled = smooth;
     if (smooth) ctx.imageSmoothingQuality = 'high';
@@ -4083,7 +5332,7 @@
         activeVecPaintLayerId = null;
       }
 
-      if (!willErase && !strokeCfg.isSmudge && doc.paintTarget === 'layer') { colourState.recordStrokeColor(); renderRecentColours(); }
+      // Explicit Color Favorites only: painting no longer auto-overwrites user slots
       const pt = engine.begin(s, strokeCfg, {
         color: colourState.getFgUnit(),
         erase: willErase,
@@ -4748,7 +5997,13 @@
     drawPersistentOverlay();
   }
   brushButtons.forEach(btn => btn.addEventListener('click', () => selectBrush(btn.getAttribute('data-brush'))));
-  paintModeRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eraseMode = r.value === 'erase'; syncBrushControls(); updateViewControls(); } }));
+  paintModeBtns.forEach(btn => btn.addEventListener('click', () => {
+    const nextErase = btn.getAttribute('data-paint-mode') === 'erase';
+    if (nextErase === eraseMode) return;
+    eraseMode = nextErase;
+    syncBrushControls();
+    updateViewControls();
+  }));
   eyedropperRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { eyedropperMode = r.value; updateViewControls(); } }));
 
   function isTextFocused() {
@@ -4930,6 +6185,7 @@
     { id: 'edit.copy', category: 'Edit & Transform', label: 'Copy selection / strokes', shortcut: 'ctrl+c', run: () => { if (activeTool === 'object' && objSelectedIds.size > 0) copySelectedVectorStrokes(); else doCopy(); } },
     { id: 'edit.paste', category: 'Edit & Transform', label: 'Paste as new layer / strokes', shortcut: 'ctrl+v', run: () => { if (activeTool === 'object' && vectorClipboard && vectorClipboard.length > 0 && getActiveVectorLayer()) pasteVectorStrokes(); else doPaste(); } },
     { id: 'edit.clear', category: 'Edit & Transform', label: 'Clear active layer / delete strokes', shortcuts: ['delete', 'backspace'], when: () => Boolean(doc && !isAnyTransformActive()), run: () => { if (activeTool === 'object' && objSelectedIds.size > 0) deleteSelectedVectorStrokes(); else layerClearBtn.click(); } },
+    { id: 'layer.mergeDown', category: 'Edit & Transform', label: 'Merge layer down', shortcut: 'ctrl+e', when: () => Boolean(doc && !isAnyTransformActive()), run: () => doMergeDown() },
     { id: 'transform.start', category: 'Edit & Transform', label: 'Free Transform', shortcut: 'ctrl+t', when: () => Boolean(doc), run: () => { if (activeTool === 'object' && objSelectedIds.size > 0) startObjectTransform(); else startTransform(); } },
     { id: 'transform.apply', category: 'Edit & Transform', label: 'Apply active Transform / Finish Polyline', shortcut: 'enter', when: () => Boolean(isAnyTransformActive() || shapePolyPts.length >= 2), run: () => { if (isAnyTransformActive()) applyTransform(); else if (shapePolyPts.length >= 2) commitShapePolyline(); } },
     {
@@ -4948,14 +6204,14 @@
         if (cdBackdrop && cdBackdrop.classList.contains('open')) { ev.preventDefault(); closeUnsavedDialog('cancel'); return true; }
         if (tsBackdrop && tsBackdrop.classList.contains('open')) { ev.preventDefault(); closeTrSwitchDialog('stay'); return true; }
         if (shortcutsBackdrop.classList.contains('open')) { ev.preventDefault(); closeShortcutsModal(); return true; }
-        if (openMenuItem || adjMenu.classList.contains('open') || (tabOverflowMenu && tabOverflowMenu.classList.contains('open')) || (recentSubmenu && recentSubmenu.classList.contains('open'))) { ev.preventDefault(); closeAllMenus(); return true; }
+        if (openMenuItem || adjMenu.classList.contains('open') || (tabOverflowMenu && tabOverflowMenu.classList.contains('open')) || (recentSubmenu && recentSubmenu.classList.contains('open')) || (layerCtxMenu && layerCtxMenu.classList.contains('open')) || (favCtxMenu && favCtxMenu.classList.contains('open'))) { ev.preventDefault(); closeAllMenus(); return true; }
         if (isAnyTransformActive()) { ev.preventDefault(); cancelTransform(); return true; }
         if (shapePolyPts.length > 0) { ev.preventDefault(); shapePolyPts.length = 0; shapePolyHoverDoc = null; drawPersistentOverlay(); return true; }
         if (polyPoints.length > 0) { ev.preventDefault(); polyPoints.length = 0; polyHoverDoc = null; drawPersistentOverlay(); return true; }
         if (blendMenuPopup.classList.contains('open')) { ev.preventDefault(); cancelBlendMenuPreview(); return true; }
         if (aboutModal.classList.contains('open')) { ev.preventDefault(); aboutModal.classList.remove('open'); return true; }
         if (bsBackdrop.classList.contains('open')) { ev.preventDefault(); closeBrushSettings(); return true; }
-        if (dragNodeId !== null) { dragNodeId = null; dragTarget = null; layersListEl.querySelectorAll('.layer-row').forEach(r => r.classList.remove('drop-above', 'drop-below', 'drop-inside')); return true; }
+        if (dragNodeId !== null || layerDragState !== null) { finishLayerDrag(false); return true; }
         return false;
       }
     },
@@ -5207,7 +6463,7 @@
     docManager, workerClient, recentStore, saveController, autosaveManager,
     display, engine, brushConfigs, colourState, stabiliserState, symmetryState, hotkeys,
     viewCanvas, overlayCanvas, docCanvas, docCtx, scratch256,
-    curveCanvas, previewCanvas, bsBackdrop, canvasNotice, svCanvas, hueCanvas,
+    curveCanvas, previewCanvas, bsBackdrop, canvasNotice, svCanvas,
     blendMenuBtn, blendMenuPopup, trClipWarn,
     ndBackdrop, cdBackdrop, tsBackdrop, fmBackdrop, stBackdrop, recBackdrop,
     emptyOverlay, tabListEl, tabOverflowBtn, tabOverflowMenu, recentSubmenu,
@@ -5241,10 +6497,12 @@
     exportPngBlob, doUndo, doRedo, doCut, doCopy, doPaste,
     openBrushSettings, closeBrushSettings, setBsCategory, syncBrushControls, syncColourUI,
     openBlendMenu, previewBlendMode, cancelBlendMenuPreview, commitBlendMode,
+    setTheme: pref => applyTheme(pref, true),
+    getTheme: () => ({ preference: themePreference, resolved: resolveTheme(themePreference) }),
     setEyedropperMode: m => { eyedropperMode = m; eyedropperRadios.forEach(r => r.checked = (r.value === m)); },
     setThumbnailsEnabled: v => { thumbnailsEnabled = Boolean(v); },
     setBrush: id => selectBrush(id),
-    setEraseMode: v => { eraseMode = Boolean(v); paintModeRadios.forEach(r => r.checked = (r.value === (eraseMode ? 'erase' : 'paint'))); updateViewControls(); },
+    setEraseMode: v => { eraseMode = Boolean(v); syncBrushControls(); updateViewControls(); },
     setBrushSize: sz => { activeBrushConfig().size = sz; syncBrushControls(); },
     setBrushColor: c => { colourState.setFgRgb(Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)); syncColourUI(); },
     setStabiliser: o => { Object.assign(stabiliserState, o || {}); syncBrushControls(); },

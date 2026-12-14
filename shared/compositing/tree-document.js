@@ -1983,12 +1983,24 @@
     if (!perm.ok) return perm;
     const doc = this.doc;
     const node = doc.getActiveLayer();
+    const sel = doc.selectionMask && doc.selectionMask.enabled ? doc.selectionMask.data : null;
+
     if (doc.paintTarget === 'mask' && node.mask) {
-      // Clear mask -> fill 255 (fully visible) or 0? In layers, clearing a mask resets it to white (showing all).
       const allTiles = [];
       for (let i = 0; i < doc.tilesX * doc.tilesY; i++) allTiles.push(i);
       const cap = M.captureMaskTiles(node.mask, allTiles, doc.tilesX);
-      node.mask.fill(255);
+      if (sel) {
+        const md = node.mask.data;
+        const inv255 = 1 / 255;
+        for (let i = 0; i < md.length; i++) {
+          const s = sel[i];
+          if (s === 0) continue;
+          if (s === 255) md[i] = 255;
+          else md[i] = Math.round(md[i] + (255 - md[i]) * (s * inv255));
+        }
+      } else {
+        node.mask.fill(255);
+      }
       doc.invalidateCache();
       doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
       this.push({
@@ -2006,7 +2018,25 @@
     const nonEmpty = findNonEmptyLayerTiles(node, doc.tilesX, doc.tilesY);
     if (nonEmpty.length === 0) return { ok: true, changed: false, layerId: node.id };
     const cap = captureLayerTiles(node, nonEmpty, doc.tilesX);
-    node.pixels.fill(0);
+    if (sel) {
+      const px = node.pixels;
+      const inv255 = 1 / 255;
+      for (let i = 0, p = 0; i < sel.length; i++, p += 4) {
+        const s = sel[i];
+        if (s === 0 || px[p + 3] === 0) continue;
+        if (s === 255) {
+          px[p] = 0; px[p + 1] = 0; px[p + 2] = 0; px[p + 3] = 0;
+        } else {
+          const keep = 1 - s * inv255;
+          px[p] = Math.round(px[p] * keep);
+          px[p + 1] = Math.round(px[p + 1] * keep);
+          px[p + 2] = Math.round(px[p + 2] * keep);
+          px[p + 3] = Math.round(px[p + 3] * keep);
+        }
+      }
+    } else {
+      node.pixels.fill(0);
+    }
     doc.invalidateCache();
     doc.markDirty({ x: 0, y: 0, w: doc.width, h: doc.height });
     this.push({
